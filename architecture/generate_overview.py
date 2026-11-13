@@ -34,9 +34,14 @@ ROOMS = [
 ]
 
 ROOM_SUBTITLE = "P2P mesh, CRDT state"
+# Box labels: either a plain string ("Load balancer") for a title only,
+# or a pair ("Clients", "Downloaded app") for a title and a subtitle.
 CLIENT_LABEL = ("Clients", "Downloaded app")
-LOAD_BALANCER_LABEL = ("Load balancer", "Design only")
-LOAD_BALANCER_ARROW_LABEL = "Forwards to any node"
+LOAD_BALANCER_LABEL = "Load balancer"
+
+# Text next to the arrow from the load balancer to the server layer.
+# Use "" for no text.
+LOAD_BALANCER_ARROW_LABEL = ""
 SERVER_LAYER_TITLE = "Server layer (Raft cluster)"
 
 LEGEND = [
@@ -122,10 +127,18 @@ def marker_def(marker_id, color):
             f'stroke="{color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>')
 
 
-def two_line_box(x, y, w, h, title, subtitle, fill, stroke, title_color):
+def label_box(x, y, w, h, label, fill, stroke, title_color):
+    """Box with a title, or a title and a subtitle.
+
+    label is a string (title only) or a (title, subtitle) pair.
+    """
     rect(x, y, w, h, fill, stroke)
-    text(x + w / 2, y + h / 2 - 9, title, 14, 500, color=title_color)
-    text(x + w / 2, y + h / 2 + 9, subtitle, 12)
+    if isinstance(label, str):
+        text(x + w / 2, y + h / 2, label, 14, 500, color=title_color)
+    else:
+        title, subtitle = label
+        text(x + w / 2, y + h / 2 - 9, title, 14, 500, color=title_color)
+        text(x + w / 2, y + h / 2 + 9, subtitle, 12)
 
 
 # =============================================================== LAYOUT
@@ -181,15 +194,17 @@ def build():
     lb_w, client_w, box_h = 160, 140, 56
     lb_x = width / 2 - lb_w / 2
     client_x = lb_x - 50 - client_w
-    two_line_box(client_x, TOP_Y, client_w, box_h, *CLIENT_LABEL,
-                 COLORS["gray_fill"], COLORS["gray_stroke"], COLORS["gray_text"])
+    label_box(client_x, TOP_Y, client_w, box_h, CLIENT_LABEL,
+              COLORS["gray_fill"], COLORS["gray_stroke"], COLORS["gray_text"])
     line(client_x + client_w, TOP_Y + box_h / 2, lb_x - 4, TOP_Y + box_h / 2,
          COLORS["gray_stroke"], marker="arr-gray")
-    two_line_box(lb_x, TOP_Y, lb_w, box_h, *LOAD_BALANCER_LABEL,
-                 COLORS["gray_fill"], COLORS["gray_stroke"], COLORS["gray_text"])
+    label_box(lb_x, TOP_Y, lb_w, box_h, LOAD_BALANCER_LABEL,
+              COLORS["gray_fill"], COLORS["gray_stroke"], COLORS["gray_text"])
     line(width / 2, TOP_Y + box_h, width / 2, SERVER_LAYER_Y - 2,
          COLORS["gray_stroke"], marker="arr-gray")
-    text(width / 2 + 12, (TOP_Y + box_h + SERVER_LAYER_Y) / 2, LOAD_BALANCER_ARROW_LABEL, anchor="start")
+    if LOAD_BALANCER_ARROW_LABEL:
+        text(width / 2 + 12, (TOP_Y + box_h + SERVER_LAYER_Y) / 2,
+             LOAD_BALANCER_ARROW_LABEL, anchor="start")
 
     # ---- Server layer
     rect(MARGIN, SERVER_LAYER_Y, width - 2 * MARGIN, SERVER_LAYER_H,

@@ -7,10 +7,8 @@
 <text x="140.0" y="77.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Downloaded app</text>
 <line x1="210.0" y1="68.0" x2="256.0" y2="68.0" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arr-gray)"/>
 <rect x="260.0" y="40.0" width="160" height="56" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
-<text x="340.0" y="59.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Load balancer</text>
-<text x="340.0" y="77.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Design only</text>
+<text x="340.0" y="68.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Load balancer</text>
 <line x1="340.0" y1="96.0" x2="340.0" y2="118.0" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arr-gray)"/>
-<text x="352.0" y="108.0" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Forwards to any node</text>
 <rect x="40.0" y="120.0" width="600" height="200" rx="20" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
 <text x="60.0" y="142.0" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="500" fill="#3C3489">Server layer (Raft cluster)</text>
 <path d="M 328.0 188 Q 239.0 110 150.0 186" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#arr-purple)"/>
