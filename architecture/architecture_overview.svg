@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="665" viewBox="0 0 680 665" font-family="Helvetica, Arial, sans-serif">
+<title>System architecture overview</title>
+<defs><marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="arr-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#D85A30" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker><marker id="arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#534AB7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect x="0" y="0" width="680" height="665" fill="#FFFFFF"/>
+<rect x="70.0" y="40.0" width="140" height="56" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="140.0" y="59.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Clients</text>
+<text x="140.0" y="77.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Downloaded app</text>
+<line x1="210.0" y1="68.0" x2="256.0" y2="68.0" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+<rect x="260.0" y="40.0" width="160" height="56" rx="8" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="340.0" y="59.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#444441">Load balancer</text>
+<text x="340.0" y="77.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Design only</text>
+<line x1="340.0" y1="96.0" x2="340.0" y2="118.0" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arr-gray)"/>
+<text x="352.0" y="108.0" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Forwards to any node</text>
+<rect x="40.0" y="120.0" width="600" height="200" rx="20" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text x="60.0" y="142.0" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="500" fill="#3C3489">Server layer (Raft cluster)</text>
+<path d="M 328.0 188 Q 239.0 110 150.0 186" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+<path d="M 352.0 188 Q 441.0 110 530.0 186" fill="none" stroke="#534AB7" stroke-width="1.5" marker-end="url(#arr-purple)"/>
+<rect x="70.0" y="190.0" width="160" height="110" rx="8" fill="#FFFFFF" stroke="#888780" stroke-width="0.5"/>
+<text x="150.0" y="212.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">Server node 1</text>
+<text x="150.0" y="236.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Raft follower</text>
+<text x="150.0" y="256.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room manager</text>
+<text x="150.0" y="276.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room table copy</text>
+<rect x="260.0" y="190.0" width="160" height="110" rx="8" fill="#FFFFFF" stroke="#888780" stroke-width="0.5"/>
+<text x="340.0" y="212.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">Server node 2</text>
+<text x="340.0" y="236.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Raft leader</text>
+<text x="340.0" y="256.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room manager</text>
+<text x="340.0" y="276.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room table copy</text>
+<rect x="450.0" y="190.0" width="160" height="110" rx="8" fill="#FFFFFF" stroke="#888780" stroke-width="0.5"/>
+<text x="530.0" y="212.0" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="500" fill="#2C2C2A">Server node 3</text>
+<text x="530.0" y="236.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Raft follower</text>
+<text x="530.0" y="256.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room manager</text>
+<text x="530.0" y="276.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room table copy</text>
+<rect x="40.0" y="380.0" width="290" height="190" rx="20" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="60.0" y="404.0" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="500" fill="#085041">Room A</text>
+<text x="185.0" y="552.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#0F6E56">P2P mesh, CRDT state</text>
+<line x1="203.1" y1="433.6" x2="271.9" y2="466.4" stroke="#888780" stroke-width="1"/>
+<line x1="185.0" y1="445.0" x2="185.0" y2="505.0" stroke="#888780" stroke-width="1"/>
+<line x1="166.9" y1="433.6" x2="98.1" y2="466.4" stroke="#888780" stroke-width="1"/>
+<line x1="271.9" y1="483.6" x2="203.1" y2="516.4" stroke="#888780" stroke-width="1"/>
+<line x1="270.0" y1="475.0" x2="100.0" y2="475.0" stroke="#888780" stroke-width="1"/>
+<line x1="166.9" y1="516.4" x2="98.1" y2="483.6" stroke="#888780" stroke-width="1"/>
+<circle cx="185.0" cy="425.0" r="20" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text x="185.0" y="425.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#712B13">Host</text>
+<circle cx="290.0" cy="475.0" r="20" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="290.0" y="475.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#444441">P2</text>
+<circle cx="185.0" cy="525.0" r="20" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="185.0" y="525.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#444441">P3</text>
+<circle cx="80.0" cy="475.0" r="20" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="80.0" y="475.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#444441">P4</text>
+<path d="M 185.0 403.0 L 185.0 340.0 L 150.0 340.0 L 150.0 304" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#arr-coral)"/>
+<rect x="350.0" y="380.0" width="290" height="190" rx="20" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="370.0" y="404.0" text-anchor="start" dominant-baseline="central" font-size="14" font-weight="500" fill="#085041">Room B</text>
+<text x="495.0" y="552.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#0F6E56">P2P mesh, CRDT state</text>
+<line x1="510.4" y1="437.7" x2="570.5" y2="487.3" stroke="#888780" stroke-width="1"/>
+<line x1="479.6" y1="437.7" x2="419.5" y2="487.3" stroke="#888780" stroke-width="1"/>
+<line x1="565.9" y1="500.0" x2="424.1" y2="500.0" stroke="#888780" stroke-width="1"/>
+<circle cx="495.0" cy="425.0" r="20" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text x="495.0" y="425.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#712B13">Host</text>
+<circle cx="585.9" cy="500.0" r="20" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="585.9" y="500.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#444441">P2</text>
+<circle cx="404.1" cy="500.0" r="20" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text x="404.1" y="500.0" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="400" fill="#444441">P3</text>
+<path d="M 495.0 403.0 L 495.0 360.0 L 530.0 360.0 L 530.0 304" fill="none" stroke="#D85A30" stroke-width="1.5" marker-end="url(#arr-coral)"/>
+<circle cx="52.0" cy="595.0" r="7" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text x="74.0" y="595.0" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Room host (elected with Bully)</text>
+<line x1="40.0" y1="615.0" x2="64.0" y2="615.0" stroke="#D85A30" stroke-width="1.5"/>
+<text x="74.0" y="615.0" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Heartbeats from host to its room manager</text>
+<line x1="40.0" y1="635.0" x2="64.0" y2="635.0" stroke="#534AB7" stroke-width="1.5"/>
+<text x="74.0" y="635.0" text-anchor="start" dominant-baseline="central" font-size="12" font-weight="400" fill="#5F5E5A">Raft log replication from leader to followers</text>
+</svg>
