@@ -1,0 +1,111 @@
+"""
+Message contract for the whole system.
+
+Every message is a JSON object with the same envelope:
+
+    {
+        "type":      one of the message types below,
+        "from":      sender id (a player_id, or "server"),
+        "msg_id":    unique id (uuid4 string), used for logging / de-duplication,
+        "lamport":   sender's Lamport clock value when sent,
+        "room_code": room the message belongs to (None for messages to/from the server
+                     before a room exists),
+        "epoch":     room epoch (None when not relevant),
+        "payload":   dict with the type-specific fields listed in PAYLOAD_FIELDS
+    }
+
+Messages are sent over TCP as one JSON object per line (newline-terminated).
+"""
+
+# --- Client/host <-> server (src/server/room_manager.py) -------------------
+CREATE_ROOM = "CREATE_ROOM"
+CREATE_ROOM_OK = "CREATE_ROOM_OK"
+JOIN_ROOM = "JOIN_ROOM"
+JOIN_REDIRECT = "JOIN_REDIRECT"
+JOIN_REJECT = "JOIN_REJECT"            # sent by the server OR by the host
+ROOM_UPDATE = "ROOM_UPDATE"
+REGISTER_HOST = "REGISTER_HOST"
+REGISTER_HOST_OK = "REGISTER_HOST_OK"
+
+# --- Player <-> player: membership (src/room/membership.py) -----------------
+JOIN_REQUEST = "JOIN_REQUEST"
+JOIN_ACCEPT = "JOIN_ACCEPT"
+PEER_JOINED = "PEER_JOINED"
+HELLO = "HELLO"
+LEAVE_ROOM = "LEAVE_ROOM"
+START_GAME = "START_GAME"
+PUZZLE_COMPLETED = "PUZZLE_COMPLETED"
+
+# --- Player <-> player: consistency (src/room/crdt.py) ----------------------
+CELL_UPDATE = "CELL_UPDATE"
+
+# --- Player <-> player: host election (src/room/bully.py) -------------------
+ELECTION = "ELECTION"
+ANSWER = "ANSWER"
+COORDINATOR = "COORDINATOR"
+
+# --- Player <-> player: failure detection (src/room/heartbeat.py) -----------
+HEARTBEAT = "HEARTBEAT"
+
+
+# Room status values (used in ROOM_UPDATE, JOIN_ACCEPT)
+STATUS_WAITING = "waiting"
+STATUS_ONGOING = "ongoing"
+STATUS_COMPLETED = "completed"
+STATUS_IDLE = "idle"
+
+# Required payload fields per message type.
+#   address = [ip, port]
+#   peers   = list of {"player_id": str, "address": [ip, port]}
+PAYLOAD_FIELDS = {
+    # client/host -> server -> client/host
+    CREATE_ROOM:      ["player_id", "address"],
+    CREATE_ROOM_OK:   ["room_code", "room_key", "epoch"],
+    JOIN_ROOM:        ["room_code"],
+    JOIN_REDIRECT:    ["host_id", "host_address"],
+    JOIN_REJECT:      ["reason"],
+    ROOM_UPDATE:      ["players", "status"],
+    REGISTER_HOST:    ["room_key_proof", "address"],
+    REGISTER_HOST_OK: ["epoch"],
+
+    # membership
+    JOIN_REQUEST:     ["player_id", "address"],
+    JOIN_ACCEPT:      ["room_key", "host_id", "peers", "puzzle", "grid_snapshot", "status"],
+    PEER_JOINED:      ["player_id", "address"],
+    HELLO:            ["address"],
+    LEAVE_ROOM:       [],
+    START_GAME:       ["puzzle_id", "start_time"],
+    PUZZLE_COMPLETED: ["result"],
+
+    # consistency: last-writer-wins per cell, ordered by (lamport, player_id)
+    #   letter "" means the cell was cleared
+    CELL_UPDATE:      ["row", "col", "letter", "lamport", "player_id"],
+
+    # bully
+    ELECTION:         [],
+    ANSWER:           [],
+    COORDINATOR:      ["host_id", "address"],
+
+    # heartbeat
+    HEARTBEAT:        [],
+}
+
+
+def make_msg(msg_type, sender, payload=None, room_code=None, epoch=None, lamport=0):
+    """Build a message dict with the envelope above."""
+    raise NotImplementedError
+
+
+def validate(msg):
+    """Raise ValueError if the envelope or the payload fields for msg["type"] are missing."""
+    raise NotImplementedError
+
+
+def encode(msg):
+    """dict -> bytes (one JSON line, ending with b"\\n")."""
+    raise NotImplementedError
+
+
+def decode(line):
+    """bytes (one JSON line) -> dict."""
+    raise NotImplementedError
