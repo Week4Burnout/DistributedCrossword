@@ -1,0 +1,47 @@
+import pytest
+
+from src.common import messages as M
+from src.server.room_registry import RoomRegistry, hash_key
+
+HOST = ["10.0.0.1", 7000]
+
+
+def test_create_gives_unique_codes_and_stores_only_the_key_hash():
+    reg = RoomRegistry()
+    a, key = reg.create("alice", HOST, 4)
+    b, _ = reg.create("bob", HOST, 4)
+    assert a.room_code != b.room_code
+    assert a.key_hash == hash_key(key) and key not in vars(a).values()
+
+
+def test_find_for_join_reports_missing_and_full_rooms():
+    reg = RoomRegistry()
+    record, key = reg.create("alice", HOST, 2)
+    assert reg.find_for_join(record.room_code.lower()) is record    # case-insensitive
+    with pytest.raises(LookupError, match=M.REASON_ROOM_NOT_FOUND):
+        reg.find_for_join("ZZZZZ")
+    reg.update(record.room_code, key, ["alice", "bob"], M.STATUS_WAITING)
+    with pytest.raises(LookupError, match=M.REASON_ROOM_FULL):
+        reg.find_for_join(record.room_code)
+    with pytest.raises(LookupError, match=M.REASON_ROOM_FULL):
+        reg.find_for_join(record.room_code, "carol")             # new player: full
+    assert reg.find_for_join(record.room_code, "bob") is record  # already in: rejoin
+
+
+def test_update_needs_the_right_key_and_an_empty_room_is_deleted():
+    reg = RoomRegistry()
+    record, key = reg.create("alice", HOST, 4)
+    assert not reg.update(record.room_code, "wrong", [], M.STATUS_WAITING)
+    assert reg.update(record.room_code, key, ["alice", "bob"], M.STATUS_ONGOING)
+    assert (record.players, record.status) == (["alice", "bob"], M.STATUS_ONGOING)
+    assert reg.update(record.room_code, key, [], M.STATUS_ONGOING)
+    assert record.room_code not in reg.rooms
+
+
+def test_register_host_changes_host_and_bumps_epoch_once():
+    reg = RoomRegistry()
+    record, key = reg.create("alice", HOST, 4)
+    assert reg.register_host(record.room_code, "wrong", "bob", HOST) is None
+    assert reg.register_host(record.room_code, key, "bob", ["10.0.0.2", 7000]) == 2
+    assert reg.register_host(record.room_code, key, "bob", ["10.0.0.2", 7000]) == 2
+    assert (record.host_id, record.host_address) == ("bob", ["10.0.0.2", 7000])

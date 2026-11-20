@@ -1,0 +1,88 @@
+"""The server's room table. A plain data structure: no networking.
+
+In the full design this table is the Raft state machine; each method that changes it
+would become one committed log entry.
+"""
+import hashlib
+import random
+import secrets
+
+from src.common.messages import REASON_ROOM_FULL, REASON_ROOM_NOT_FOUND, STATUS_WAITING
+
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no I, O, 0, 1 (easy to read aloud)
+CODE_LENGTH = 5
+
+
+def hash_key(room_key):
+    return hashlib.sha256(room_key.encode()).hexdigest()
+
+
+class RoomRecord:
+    def __init__(self, room_code, key_hash, host_id, host_address, capacity):
+        self.room_code = room_code
+        self.key_hash = key_hash          # only the hash of the room key is stored
+        self.host_id = host_id
+        self.host_address = host_address
+        self.epoch = 1                    # +1 on every host change
+        self.capacity = capacity
+        self.players = [host_id]
+        self.status = STATUS_WAITING
+
+
+class RoomRegistry:
+    def __init__(self, rng=None):
+        self.rooms = {}                   # room_code -> RoomRecord
+        self._rng = rng or random.Random()
+
+    def create(self, host_id, host_address, capacity):
+        """Make a room with a unique code. Returns (record, room_key)."""
+        code = self._new_code()
+        room_key = secrets.token_hex(16)
+        self.rooms[code] = RoomRecord(code, hash_key(room_key), host_id, host_address, capacity)
+        return self.rooms[code], room_key
+
+    def find_for_join(self, room_code, player_id=None):
+        """Return the room, or raise LookupError(reason) if it can't be joined."""
+        record = self.rooms.get(room_code.strip().upper())
+        if record is None:
+            raise LookupError(REASON_ROOM_NOT_FOUND)
+        if player_id not in record.players and len(record.players) >= record.capacity:
+            raise LookupError(REASON_ROOM_FULL)
+        return record
+
+    def update(self, room_code, room_key, players, status):
+        """Apply a ROOM_UPDATE from the host. Returns False if the key is wrong.
+
+        An empty player list means everyone left, so the room is deleted.
+        """
+        record = self._authenticate(room_code, room_key)
+        if record is None:
+            return False
+        record.players = list(players)
+        record.status = status
+        if not players:
+            del self.rooms[record.room_code]
+        return True
+
+    def register_host(self, room_code, room_key, host_id, host_address):
+        """A newly elected host takes over the room. Returns the new epoch, or None."""
+        record = self._authenticate(room_code, room_key)
+        if record is None:
+            return None
+        if record.host_id != host_id:
+            record.host_id = host_id
+            record.epoch += 1
+        record.host_address = host_address
+        return record.epoch
+
+    def _authenticate(self, room_code, room_key):
+        record = self.rooms.get(room_code)
+        if record is None or hash_key(room_key) != record.key_hash:
+            return None
+        return record
+
+    def _new_code(self):
+        while True:
+            code = "".join(self._rng.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+            if code not in self.rooms:
+                return code

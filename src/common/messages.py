@@ -17,6 +17,9 @@ Every message is a JSON object with the same envelope:
 Messages are sent over TCP as one JSON object per line (newline-terminated).
 """
 
+import json
+import uuid
+
 # --- Client/host <-> server (src/server/room_manager.py) -------------------
 CREATE_ROOM = "CREATE_ROOM"
 CREATE_ROOM_OK = "CREATE_ROOM_OK"
@@ -54,23 +57,30 @@ STATUS_ONGOING = "ongoing"
 STATUS_COMPLETED = "completed"
 STATUS_IDLE = "idle"
 
+# Reasons sent in JOIN_REJECT (TIMEOUT is local only: raised when nobody answers)
+REASON_ROOM_NOT_FOUND = "room_not_found"
+REASON_ROOM_FULL = "room_full"
+REASON_DUPLICATE_PLAYER_ID = "duplicate_player_id"
+REASON_TIMEOUT = "timeout"
+
 # Required payload fields per message type.
 #   address = [ip, port]
 #   peers   = list of {"player_id": str, "address": [ip, port]}
 PAYLOAD_FIELDS = {
     # client/host -> server -> client/host
-    CREATE_ROOM:      ["player_id", "address"],
-    CREATE_ROOM_OK:   ["room_code", "room_key", "epoch"],
-    JOIN_ROOM:        ["room_code"],
+    CREATE_ROOM:      ["player_id", "address"],          # optional: "capacity"
+    CREATE_ROOM_OK:   ["room_code", "room_key", "epoch", "capacity"],
+    JOIN_ROOM:        ["room_code"],                     # optional: "player_id" (rejoin)
     JOIN_REDIRECT:    ["host_id", "host_address"],
     JOIN_REJECT:      ["reason"],
-    ROOM_UPDATE:      ["players", "status"],
+    ROOM_UPDATE:      ["players", "status", "room_key_proof"],
     REGISTER_HOST:    ["room_key_proof", "address"],
     REGISTER_HOST_OK: ["epoch"],
 
     # membership
-    JOIN_REQUEST:     ["player_id", "address"],
-    JOIN_ACCEPT:      ["room_key", "host_id", "peers", "puzzle", "grid_snapshot", "status"],
+    JOIN_REQUEST:     ["player_id", "address"],          # optional: "room_key" (rejoin)
+    JOIN_ACCEPT:      ["room_key", "host_id", "peers", "puzzle", "grid_snapshot", "status",
+                       "capacity"],
     PEER_JOINED:      ["player_id", "address"],
     HELLO:            ["address"],
     LEAVE_ROOM:       [],
@@ -90,22 +100,41 @@ PAYLOAD_FIELDS = {
     HEARTBEAT:        [],
 }
 
+ENVELOPE_FIELDS = ["type", "from", "msg_id", "lamport", "room_code", "epoch", "payload"]
+
 
 def make_msg(msg_type, sender, payload=None, room_code=None, epoch=None, lamport=0):
     """Build a message dict with the envelope above."""
-    raise NotImplementedError
+    return {
+        "type": msg_type,
+        "from": sender,
+        "msg_id": str(uuid.uuid4()),
+        "lamport": lamport,
+        "room_code": room_code,
+        "epoch": epoch,
+        "payload": dict(payload or {}),
+    }
 
 
 def validate(msg):
     """Raise ValueError if the envelope or the payload fields for msg["type"] are missing."""
-    raise NotImplementedError
+    missing = [f for f in ENVELOPE_FIELDS if f not in msg]
+    if missing:
+        raise ValueError(f"envelope is missing {missing}")
+    if msg["type"] not in PAYLOAD_FIELDS:
+        raise ValueError(f"unknown message type {msg['type']!r}")
+    missing = [f for f in PAYLOAD_FIELDS[msg["type"]] if f not in msg["payload"]]
+    if missing:
+        raise ValueError(f"{msg['type']} payload is missing {missing}")
 
 
 def encode(msg):
     """dict -> bytes (one JSON line, ending with b"\\n")."""
-    raise NotImplementedError
+    return (json.dumps(msg) + "\n").encode("utf-8")
 
 
 def decode(line):
-    """bytes (one JSON line) -> dict."""
-    raise NotImplementedError
+    """bytes (one JSON line) -> dict. Raises ValueError if it is not a valid message."""
+    msg = json.loads(line)          # json.JSONDecodeError is a ValueError
+    validate(msg)
+    return msg
