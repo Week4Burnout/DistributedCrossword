@@ -1,14 +1,22 @@
-"""Lamport logical clock. Owned by the Node: ticked on every send, updated on every receive."""
+"""Lamport clock. Stamps are (counter, player_id), so any two stamps are ordered."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, order=True)
+class Stamp:
+    counter: int
+    player_id: int
 
 
 class LamportClock:
-    def __init__(self):
-        self.value = 0
+    def __init__(self, player_id: int) -> None:
+        self.player_id = player_id
+        self._counter = 0
 
-    def tick(self):
-        """Local event / before sending. Increments and returns the new value."""
-        raise NotImplementedError
+    def tick(self) -> Stamp:
+        self._counter += 1
+        return Stamp(self._counter, self.player_id)
 
-    def update(self, received):
-        """On receive: value = max(value, received) + 1. Returns the new value."""
-        raise NotImplementedError
+    def observe(self, stamp: Stamp) -> None:
+        self._counter = max(self._counter, stamp.counter)

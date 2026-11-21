@@ -5,7 +5,8 @@ Every message is a JSON object with the same envelope:
 
     {
         "type":      one of the message types below,
-        "from":      sender id (a player_id, or "server"),
+        "from":      sender id (a player_id, "server", or None before the host has
+                     given the player an id),
         "msg_id":    unique id (uuid4 string), used for logging / de-duplication,
         "lamport":   sender's Lamport clock value when sent,
         "room_code": room the message belongs to (None for messages to/from the server
@@ -14,7 +15,7 @@ Every message is a JSON object with the same envelope:
         "payload":   dict with the type-specific fields listed in PAYLOAD_FIELDS
     }
 
-Messages are sent over TCP as one JSON object per line (newline-terminated).
+Each message is sent as one websocket text message (src/common/transport.py).
 """
 
 import json
@@ -41,6 +42,10 @@ PUZZLE_COMPLETED = "PUZZLE_COMPLETED"
 
 # --- Player <-> player: consistency (src/room/crdt.py) ----------------------
 CELL_UPDATE = "CELL_UPDATE"
+GRID_SNAPSHOT = "GRID_SNAPSHOT"
+
+# --- Player <-> player: where everyone is on the grid (src/room/presence.py) -
+CURSOR = "CURSOR"
 
 # --- Player <-> player: host election (src/room/bully.py) -------------------
 ELECTION = "ELECTION"
@@ -60,17 +65,18 @@ STATUS_IDLE = "idle"
 # Reasons sent in JOIN_REJECT (TIMEOUT is local only: raised when nobody answers)
 REASON_ROOM_NOT_FOUND = "room_not_found"
 REASON_ROOM_FULL = "room_full"
-REASON_DUPLICATE_PLAYER_ID = "duplicate_player_id"
 REASON_TIMEOUT = "timeout"
 
 # Required payload fields per message type.
-#   address = [ip, port]
-#   peers   = list of {"player_id": str, "address": [ip, port]}
+#   player_id     = int, handed out by the host in join order (the creator is 0)
+#   address       = [ip, port]
+#   peers         = list of {"player_id": int, "address": [ip, port], "name": str}
+#   grid_snapshot = list of CELL_UPDATE payloads, one per cell that has been written
 PAYLOAD_FIELDS = {
     # client/host -> server -> client/host
     CREATE_ROOM:      ["player_id", "address"],          # optional: "capacity"
     CREATE_ROOM_OK:   ["room_code", "room_key", "epoch", "capacity"],
-    JOIN_ROOM:        ["room_code"],                     # optional: "player_id" (rejoin)
+    JOIN_ROOM:        ["room_code"],
     JOIN_REDIRECT:    ["host_id", "host_address"],
     JOIN_REJECT:      ["reason"],
     ROOM_UPDATE:      ["players", "status", "room_key_proof"],
@@ -78,11 +84,11 @@ PAYLOAD_FIELDS = {
     REGISTER_HOST_OK: ["epoch"],
 
     # membership
-    JOIN_REQUEST:     ["player_id", "address"],          # optional: "room_key" (rejoin)
-    JOIN_ACCEPT:      ["room_key", "host_id", "peers", "puzzle", "grid_snapshot", "status",
-                       "capacity"],
-    PEER_JOINED:      ["player_id", "address"],
-    HELLO:            ["address"],
+    JOIN_REQUEST:     ["address", "name"],
+    JOIN_ACCEPT:      ["player_id", "room_key", "host_id", "peers", "puzzle", "grid_snapshot",
+                       "status", "capacity"],
+    PEER_JOINED:      ["player_id", "address", "name"],
+    HELLO:            ["address", "name"],
     LEAVE_ROOM:       [],
     START_GAME:       ["puzzle_id", "start_time"],
     PUZZLE_COMPLETED: ["result"],
@@ -90,6 +96,10 @@ PAYLOAD_FIELDS = {
     # consistency: last-writer-wins per cell, ordered by (lamport, player_id)
     #   letter "" means the cell was cleared
     CELL_UPDATE:      ["row", "col", "letter", "lamport", "player_id"],
+    GRID_SNAPSHOT:    ["grid_snapshot"],                 # reply to HELLO
+
+    # presence: the square a player moved onto, stamped like a CELL_UPDATE
+    CURSOR:           ["row", "col", "lamport", "player_id"],
 
     # bully
     ELECTION:         [],
@@ -129,12 +139,14 @@ def validate(msg):
 
 
 def encode(msg):
-    """dict -> bytes (one JSON line, ending with b"\\n")."""
-    return (json.dumps(msg) + "\n").encode("utf-8")
+    """dict -> JSON text."""
+    return json.dumps(msg)
 
 
-def decode(line):
-    """bytes (one JSON line) -> dict. Raises ValueError if it is not a valid message."""
-    msg = json.loads(line)          # json.JSONDecodeError is a ValueError
+def decode(text):
+    """JSON text (str or bytes) -> dict. Raises ValueError if it is not a valid message."""
+    msg = json.loads(text)          # json.JSONDecodeError is a ValueError
+    if not isinstance(msg, dict):
+        raise ValueError("a message must be a JSON object")
     validate(msg)
     return msg
