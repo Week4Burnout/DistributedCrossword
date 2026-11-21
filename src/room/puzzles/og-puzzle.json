@@ -1,0 +1,22 @@
+{
+    "title": "Mini #1",
+    "grid": [
+        "CRANE",
+        "H#R#N",
+        "EVENT",
+        "S#N#E",
+        "STAIR"
+    ],
+    "clues": {
+        "across": {
+            "1": "Tall wading bird, or a building-site machine",
+            "4": "What a Lamport clock gives a timestamp to",
+            "5": "One step in a flight"
+        },
+        "down": {
+            "1": "Game with kings, queens and pawns",
+            "2": "Venue for gladiators or concerts",
+            "3": "Key you press to send a message"
+        }
+    }
+}
