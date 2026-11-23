@@ -52,9 +52,6 @@ ELECTION = "ELECTION"
 ANSWER = "ANSWER"
 COORDINATOR = "COORDINATOR"
 
-# --- Player <-> player: failure detection (src/room/heartbeat.py) -----------
-HEARTBEAT = "HEARTBEAT"
-
 
 # Room status values (used in ROOM_UPDATE, JOIN_ACCEPT)
 STATUS_WAITING = "waiting"
@@ -105,9 +102,6 @@ PAYLOAD_FIELDS = {
     ELECTION:         [],
     ANSWER:           [],
     COORDINATOR:      ["host_id", "address"],
-
-    # heartbeat
-    HEARTBEAT:        [],
 }
 
 ENVELOPE_FIELDS = ["type", "from", "msg_id", "lamport", "room_code", "epoch", "payload"]
