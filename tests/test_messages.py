@@ -4,10 +4,11 @@ from src.common import messages as M
 
 
 def test_encode_decode_roundtrip_is_one_json_line():
-    msg = M.make_msg(M.HELLO, "alice", {"address": ["10.0.0.1", 7000]},
+    msg = M.make_msg(M.HELLO, "alice", {"address": ["10.0.0.1", 7000], "name": "alice"},
                      room_code="ABCDE", epoch=1)
     line = M.encode(msg)
-    assert line.endswith(b"\n") and line.count(b"\n") == 1
+    # One message = one websocket text frame: a single JSON string, no newlines.
+    assert isinstance(line, str) and "\n" not in line
     assert M.decode(line) == msg
 
 
