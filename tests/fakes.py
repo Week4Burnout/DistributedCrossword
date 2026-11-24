@@ -1,12 +1,14 @@
-"""In-memory stand-ins for the network and the grid, shared by everybody's tests.
+"""In-memory stand-ins for the network and the puzzle, shared by everybody's tests.
 
 * ``FakeNode`` has the node API membership.py expects: ``address``,
-  ``register_handler(type, async fn(msg, reply))`` and ``send(address, msg)``.
+  ``register_handler(type, async fn(msg, reply))``, ``add_disconnect_listener(fn)``
+  and ``send(address, msg)`` (the real transport is src/common/transport.py).
 * ``await network.settle()`` delivers queued messages in order until nothing is left.
   Every message goes through encode/decode, so anything that would break on the real
   wire breaks here too.
 * ``network.crash(address)`` drops all messages to and from that node.
-* ``FakeGrid`` is a tiny last-writer-wins grid with the API membership.py uses.
+* ``OpenPuzzle`` is a puzzle whose every cell is a white square, so a test can write
+  to any (row, col) without depending on a particular puzzle layout.
 """
 import asyncio
 from collections import deque
@@ -18,36 +20,11 @@ def addr(value):
     return (value[0], int(value[1]))
 
 
-class FakeGrid:
-    def __init__(self, player_id):
-        self.player_id = player_id
-        self.lamport = 0
-        self.cells = {}                        # "row,col" -> [letter, lamport, player_id]
+class OpenPuzzle:
+    """Every cell is open, so Board accepts a write to any (row, col)."""
 
-    def local_edit(self, row, col, letter):
-        self.lamport += 1
-        update = {"row": row, "col": col, "letter": letter,
-                  "lamport": self.lamport, "player_id": self.player_id}
-        self.apply_update(**update)
-        return update
-
-    def apply_update(self, row, col, letter, lamport, player_id):
-        self.lamport = max(self.lamport, lamport)
-        key = f"{row},{col}"
-        current = self.cells.get(key)
-        if current is None or (lamport, player_id) > (current[1], current[2]):
-            self.cells[key] = [letter, lamport, player_id]
-
-    def snapshot(self):
-        return {key: list(value) for key, value in self.cells.items()}
-
-    def load_snapshot(self, snapshot):
-        for key, (letter, lamport, player_id) in snapshot.items():
-            row, col = map(int, key.split(","))
-            self.apply_update(row, col, letter, lamport, player_id)
-
-    def letters(self):
-        return {key: value[0] for key, value in self.cells.items()}
+    def is_open(self, cell):
+        return True
 
 
 class FakeNode:
@@ -55,9 +32,13 @@ class FakeNode:
         self.network = network
         self.address = addr(address)
         self.handlers = {}
+        self.disconnect_listeners = []
 
     def register_handler(self, msg_type, handler):
         self.handlers[msg_type] = handler
+
+    def add_disconnect_listener(self, listener):
+        self.disconnect_listeners.append(listener)
 
     def send(self, to, msg):
         self.network.enqueue(self.address, addr(to), msg)

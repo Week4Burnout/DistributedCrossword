@@ -1,6 +1,11 @@
-"""MVP scenarios: create, join, rejoin, leave, start the game, edit cells.
+"""MVP scenarios: create, join, leave, start the game, edit cells.
 
 Runs the real RoomManager and real Room objects on the in-memory network.
+
+Identities: the host hands out an integer player_id in join order (the creator is 0),
+so after `alice` creates and `bob` then `carol` join, their ids are 0, 1, 2. Tests
+assert on those ids (and on names() when the id would be noise). Editing a cell is
+`room.board.write((row, col), "X")`; the board broadcasts the change to the peers.
 """
 import asyncio
 
@@ -9,9 +14,15 @@ import pytest
 from src.common import messages as M
 from src.room.membership import Room, RoomError
 from src.server.room_manager import RoomManager
-from tests.fakes import FakeGrid, FakeNetwork
+from tests.fakes import FakeNetwork, OpenPuzzle
 
 SERVER = ("10.0.0.100", 9000)
+PUZZLE = OpenPuzzle()
+
+
+def letters(room):
+    """{cell: letter} currently on a room's board."""
+    return {change.cell: change.letter for change in room.board.snapshot()}
 
 
 class Cluster:
@@ -21,10 +32,10 @@ class Cluster:
         self.server.register_handlers()
         self.next_ip = 1
 
-    def player(self, player_id):
+    def player(self, name):
         node = self.net.add_node((f"10.0.0.{self.next_ip}", 7000))
         self.next_ip += 1
-        room = Room(node, player_id, FakeGrid(player_id), SERVER, timeout=0.05)
+        room = Room(node, PUZZLE, SERVER, name=name, timeout=0.05)
         room.register_handlers()
         return room
 
@@ -40,10 +51,10 @@ class Cluster:
 
 @pytest.fixture
 async def room():
-    """Server + alice (host) + bob + carol, all in one room with space for one more."""
+    """Server + alice (host, id 0) + bob (1) + carol (2), room for one more (capacity 4)."""
     c = Cluster()
     alice, bob, carol = c.player("alice"), c.player("bob"), c.player("carol")
-    code = await c.run(alice.create(capacity=4))   # explicit: don't depend on the default
+    code = await c.run(alice.create(capacity=4))
     await c.run(bob.join(code))
     await c.run(carol.join(code))
     return c, alice, bob, carol, code
@@ -55,18 +66,21 @@ async def test_create_makes_the_creator_host():
     alice = c.player("alice")
     code = await c.run(alice.create(capacity=5))
     assert alice.is_host() and alice.status() == M.STATUS_WAITING and alice.peers() == {}
+    assert alice.player_id == 0 and alice.host_id() == 0
     record = c.record(code)
-    assert (record.host_id, record.capacity, record.players) == ("alice", 5, ["alice"])
+    assert (record.host_id, record.capacity, record.players) == (0, 5, [0])
 
 
 # --- join ----------------------------------------------------------------------
 async def test_everyone_knows_everyone_after_joining(room):
     c, alice, bob, carol, code = room
-    assert set(alice.peers()) == {"bob", "carol"}
-    assert set(bob.peers()) == {"alice", "carol"}
-    assert set(carol.peers()) == {"alice", "bob"}
-    assert bob.host_id() == carol.host_id() == "alice"
-    assert c.record(code).players == ["alice", "bob", "carol"]
+    assert alice.player_id == 0 and bob.player_id == 1 and carol.player_id == 2
+    assert set(alice.peers()) == {1, 2}
+    assert set(bob.peers()) == {0, 2}
+    assert set(carol.peers()) == {0, 1}
+    assert bob.host_id() == carol.host_id() == 0
+    assert carol.names() == {0: "alice", 1: "bob", 2: "carol"}
+    assert c.record(code).players == [0, 1, 2]
 
 
 async def test_join_message_sequence():
@@ -76,18 +90,21 @@ async def test_join_message_sequence():
     c.net.log.clear()
     await c.run(bob.join(code))
     a, b = alice.node.address, bob.node.address
+    # server redirect, then the host's accept, then the host updates the server, then
+    # the joiner greets each peer and gets that peer's up-to-date board back.
     assert c.net.log == [(b, SERVER, M.JOIN_ROOM), (SERVER, b, M.JOIN_REDIRECT),
                          (b, a, M.JOIN_REQUEST), (a, b, M.JOIN_ACCEPT),
-                         (a, SERVER, M.ROOM_UPDATE)]
+                         (a, SERVER, M.ROOM_UPDATE),
+                         (b, a, M.HELLO), (a, b, M.GRID_SNAPSHOT)]
 
 
 async def test_joiner_gets_the_current_board():
     c = Cluster()
     alice, bob = c.player("alice"), c.player("bob")
     code = await c.run(alice.create())
-    alice.grid.local_edit(0, 0, "X")
+    alice.board.write((0, 0), "X")
     await c.run(bob.join(code))
-    assert bob.grid.letters() == {"0,0": "X"}
+    assert letters(bob) == {(0, 0): "X"}
 
 
 async def test_two_players_joining_at_once_both_get_in():
@@ -95,19 +112,20 @@ async def test_two_players_joining_at_once_both_get_in():
     alice, bob, carol = c.player("alice"), c.player("bob"), c.player("carol")
     code = await c.run(alice.create(capacity=3))
     await c.run(asyncio.gather(bob.join(code), carol.join(code)))
-    assert set(bob.peers()) == {"alice", "carol"} and set(carol.peers()) == {"alice", "bob"}
+    assert set(bob.peers()) == {alice.player_id, carol.player_id}
+    assert set(carol.peers()) == {alice.player_id, bob.player_id}
 
 
 # --- capacity can never be exceeded ----------------------------------------------
-async def send_join_request_directly(c, host, player_id, code):
+async def send_join_request_directly(host, name, code):
     """Skip the server's check and ask the host directly, like a modified client could."""
     replies = []
 
     async def reply(m):
         replies.append(m)
 
-    msg = M.make_msg(M.JOIN_REQUEST, player_id,
-                     {"player_id": player_id, "address": ["10.0.0.99", 7000]}, room_code=code)
+    msg = M.make_msg(M.JOIN_REQUEST, None,
+                     {"address": ["10.0.0.99", 7000], "name": name}, room_code=code)
     await host.node.handlers[M.JOIN_REQUEST](msg, reply)
     return replies[0]
 
@@ -120,7 +138,8 @@ async def test_two_joins_racing_for_the_last_slot_only_one_gets_in():
                                          return_exceptions=True))
     failed = [r for r in results if isinstance(r, RoomError)]
     assert len(failed) == 1 and failed[0].reason == M.REASON_ROOM_FULL
-    assert len(alice.peers()) == 1 and c.record(code).players == sorted(["alice", *alice.peers()])
+    assert len(alice.peers()) == 1
+    assert c.record(code).players == sorted([alice.player_id, *alice.peers()])
 
 
 async def test_host_refuses_a_new_player_when_full_even_without_the_server_check():
@@ -128,10 +147,10 @@ async def test_host_refuses_a_new_player_when_full_even_without_the_server_check
     alice, bob = c.player("alice"), c.player("bob")
     code = await c.run(alice.create(capacity=2))
     await c.run(bob.join(code))
-    answer = await send_join_request_directly(c, alice, "mallory", code)
+    answer = await send_join_request_directly(alice, "mallory", code)
     assert answer["type"] == M.JOIN_REJECT
     assert answer["payload"]["reason"] == M.REASON_ROOM_FULL
-    assert set(alice.peers()) == {"bob"}
+    assert set(alice.peers()) == {bob.player_id}
 
 
 async def test_a_new_host_after_an_election_enforces_the_same_capacity():
@@ -143,13 +162,13 @@ async def test_a_new_host_after_an_election_enforces_the_same_capacity():
 
     async def bully_stand_in():
         for player in (bob, carol):
-            await player.set_host("carol")
+            await player.set_host(carol.player_id)
 
     bob.on_host_lost = carol.on_host_lost = bully_stand_in
     await c.run(alice.leave())
     assert carol.is_host() and carol.capacity == 3
-    await c.run(c.player("dave").join(code))     # back to 3 players
-    answer = await send_join_request_directly(c, carol, "erin", code)
+    await c.run(c.player("dave").join(code))          # back to 3 players
+    answer = await send_join_request_directly(carol, "erin", code)
     assert answer["payload"]["reason"] == M.REASON_ROOM_FULL
 
 
@@ -174,51 +193,20 @@ async def test_join_times_out_if_the_host_does_not_answer():
         await c.run(bob.join(code))
 
 
-async def test_a_taken_player_id_is_rejected(room):
-    c, alice, bob, carol, code = room
-    impostor = c.player("bob")
-    with pytest.raises(RoomError, match=M.REASON_DUPLICATE_PLAYER_ID):
-        await c.run(impostor.join(code))
-
-
-async def test_a_disconnected_player_rejoins_with_the_room_key(room):
-    c, alice, bob, carol, code = room
-    c.net.crash(bob.node.address)              # bob's process dies without leaving
-    new_bob = c.player("bob")                  # restarted, new address, same id
-    await c.run(new_bob.join(code, room_key=bob.room_key))
-    assert alice.peers()["bob"] == carol.peers()["bob"] == new_bob.node.address
-    assert set(new_bob.peers()) == {"alice", "carol"}
-
-
-async def test_rejoin_and_duplicate_check_work_in_a_full_room():
-    c = Cluster()
-    alice, bob = c.player("alice"), c.player("bob")
-    code = await c.run(alice.create(capacity=2))
-    await c.run(bob.join(code))                    # the room is now full
-    impostor = c.player("bob")
-    with pytest.raises(RoomError, match=M.REASON_DUPLICATE_PLAYER_ID):
-        await c.run(impostor.join(code))           # not hidden behind room_full
-    c.net.crash(bob.node.address)
-    new_bob = c.player("bob")
-    await c.run(new_bob.join(code, room_key=bob.room_key))
-    assert alice.peers()["bob"] == new_bob.node.address
-    stranger = c.player("carol")
-    with pytest.raises(RoomError, match=M.REASON_ROOM_FULL):
-        await c.run(stranger.join(code))           # still full for anyone new
-
-
 async def test_a_player_who_left_can_join_again(room):
     c, alice, bob, carol, code = room
     await c.run(bob.leave())
-    await c.run(bob.join(code))
-    assert set(alice.peers()) == {"bob", "carol"} and bob.in_room
+    await c.run(bob.join(code))                        # comes back with a fresh id
+    assert bob.in_room and bob.player_id == 3
+    assert sorted(alice.names().values()) == ["alice", "bob", "carol"]
+    assert set(alice.peers()) == {carol.player_id, bob.player_id}
 
 
 # --- play ----------------------------------------------------------------------
 async def test_start_game_reaches_everyone_and_the_server(room):
     c, alice, bob, carol, code = room
     with pytest.raises(RoomError):
-        await bob.start_game("p1")              # only the host can start
+        await bob.start_game("p1")                     # only the host can start
     await c.run(alice.start_game("p1"))
     assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
     assert bob.puzzle_id == "p1" and c.record(code).status == M.STATUS_ONGOING
@@ -227,35 +215,36 @@ async def test_start_game_reaches_everyone_and_the_server(room):
 async def test_a_player_joining_mid_game_sees_the_game(room):
     c, alice, bob, carol, code = room
     await c.run(alice.start_game("p1"))
-    await c.run(bob.edit(1, 1, "Q"))
+    bob.board.write((1, 1), "Q")
+    await c.net.settle()
     dave = c.player("dave")
     await c.run(dave.join(code))
     assert dave.status() == M.STATUS_ONGOING and dave.puzzle_id == "p1"
-    assert dave.grid.letters() == {"1,1": "Q"}
+    assert letters(dave) == {(1, 1): "Q"}
 
 
 async def test_edits_reach_every_board(room):
     c, alice, bob, carol, code = room
-    await c.run(bob.edit(0, 0, "A"))
-    await c.run(carol.edit(0, 1, "B"))
-    assert alice.grid.letters() == bob.grid.letters() == carol.grid.letters() == \
-        {"0,0": "A", "0,1": "B"}
+    bob.board.write((0, 0), "A")
+    carol.board.write((0, 1), "B")
+    await c.net.settle()
+    assert letters(alice) == letters(bob) == letters(carol) == {(0, 0): "A", (0, 1): "B"}
 
 
 async def test_concurrent_edits_to_one_cell_converge(room):
     c, alice, bob, carol, code = room
-    await bob.edit(2, 2, "B")                  # neither has seen the other's edit yet
-    await carol.edit(2, 2, "C")
+    bob.board.write((2, 2), "B")                       # neither has seen the other's edit yet
+    carol.board.write((2, 2), "C")
     await c.net.settle()
-    assert alice.grid.letters() == bob.grid.letters() == carol.grid.letters()
+    assert letters(alice) == letters(bob) == letters(carol)
 
 
 # --- leave ---------------------------------------------------------------------
 async def test_a_player_leaving_is_removed_everywhere(room):
     c, alice, bob, carol, code = room
     await c.run(bob.leave())
-    assert set(alice.peers()) == {"carol"} and set(carol.peers()) == {"alice"}
-    assert c.record(code).players == ["alice", "carol"] and not bob.in_room
+    assert set(alice.peers()) == {carol.player_id} and set(carol.peers()) == {alice.player_id}
+    assert c.record(code).players == [alice.player_id, carol.player_id] and not bob.in_room
 
 
 async def test_the_last_player_leaving_deletes_the_room(room):
@@ -268,15 +257,16 @@ async def test_the_last_player_leaving_deletes_the_room(room):
 async def test_host_leaving_triggers_an_election_and_the_new_host_registers(room):
     c, alice, bob, carol, code = room
 
-    async def bully_stand_in():                # what Person C's bully will do
+    async def bully_stand_in():                        # what Person C's bully will do
         for player in (bob, carol):
-            await player.set_host("carol")     # highest id wins
+            await player.set_host(carol.player_id)
 
     bob.on_host_lost = carol.on_host_lost = bully_stand_in
     await c.run(alice.leave())
-    assert bob.host_id() == "carol" and carol.is_host()
+    assert bob.host_id() == carol.player_id and carol.is_host()
     record = c.record(code)
-    assert (record.host_id, record.epoch, record.players) == ("carol", 2, ["bob", "carol"])
-    dave = c.player("dave")                    # the server now sends joiners to carol
+    assert (record.host_id, record.epoch, record.players) == \
+        (carol.player_id, 2, [bob.player_id, carol.player_id])
+    dave = c.player("dave")                            # the server now sends joiners to carol
     await c.run(dave.join(code))
-    assert set(dave.peers()) == {"bob", "carol"}
+    assert set(dave.peers()) == {bob.player_id, carol.player_id}
