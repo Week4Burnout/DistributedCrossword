@@ -159,9 +159,9 @@ sequenceDiagram
 
 | Component | Prototype |
 |---|---|
-| Raft cluster (3 server nodes on separate machines) | Implemented |
-| Room managers, room table, host heartbeats | Implemented |
-| Room manager failover | Implemented |
+| Single room manager (one server, no Raft), room table, host heartbeats | Implemented |
+| Raft cluster (3 server nodes on separate machines) | Design only |
+| Room manager failover | Design only |
 | P2P room with CRDT and Bully host election | Implemented |
 | Load balancer and multiple load balancers | Design only |
 | Groups for very large rooms | Design only |
