@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from rich.text import Text
@@ -10,16 +11,19 @@ from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import Button, Footer, Header, Input, Static
+from textual.widgets import Button, Checkbox, DataTable, Footer, Header, Input, Static
 
+from src.common import messages as M
 from src.common.log import start_logging
-from src.common.transport import PLAYER_PORT, SERVER_PORT, parse_address
+from src.common.transport import PLAYER_PORT, SERVER_PORT, parse_address, show
+from src.config import SERVER_IP
 from src.room.crdt import Board
-from src.room.membership import Room, RoomError
+from src.room.membership import Room, RoomError, list_rooms
 from src.room.presence import Presence
 from src.room.puzzle import ACROSS, DOWN, Cell, Entry, Puzzle, other_direction
 
 ROOM_CAPACITY = 8  # players in a room created from this screen
+ROOM_LIST_INTERVAL = 3  # seconds between asking the server for its rooms
 
 # Each square is drawn CELL_WIDTH characters wide and CELL_HEIGHT lines tall
 # (one line for the clue number, one for the letter), with grid lines in between.
@@ -258,9 +262,13 @@ class PlayerList(Static):
         self.room.add_listener(self.show)
         self.show()
 
+    def on_unmount(self) -> None:
+        self.room.remove_listener(self.show)
+
     def show(self) -> None:
-        text = Text("PLAYERS\n", style="bold")
-        for player_id, name in self.room.names().items():
+        names = self.room.names()
+        text = Text(f"PLAYERS {len(names)}/{self.room.capacity}\n", style="bold")
+        for player_id, name in names.items():
             text.append(f"■ {name or f'Player {player_id}'}", style=f"bold {player_color(player_id)}")
             if player_id == self.room.player_id:
                 text.append(" (you)")
@@ -272,24 +280,38 @@ class PlayerList(Static):
 
 
 class JoinScreen(Screen):
-    """Create a room, or join one with its room code."""
+    """Create a room, or join one: with its room code, or by picking it in the room finder."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rooms: list[dict] = []  # the public rooms the finder shows, from the server
 
     def compose(self) -> ComposeResult:
         yield Header()
-        with Vertical(id="join-form"):
-            yield Static("Your name")
-            yield Input(placeholder="e.g. Alice", id="name")
-            yield Static("Your address, which the other players connect to")
-            yield Input(placeholder="e.g. 127.0.0.2", id="address")
-            yield Static("The server's address")
-            yield Input(value="127.0.0.1", id="server-address")
-            yield Static("The room code, if you are joining a room")
-            yield Input(placeholder="e.g. K7QXM", id="room-code")
-            with Horizontal(id="join-buttons"):
-                yield Button("Join room", id="join", variant="primary")
-                yield Button("Create room", id="create")
-            yield Static(id="status")
+        with Horizontal(id="join-layout"):
+            with Vertical(id="join-form"):
+                yield Static("Your name")
+                yield Input(placeholder="e.g. Alice", id="name")
+                yield Static("Your address, which the other players connect to")
+                yield Input(placeholder="e.g. 127.0.0.2", id="address")
+                yield Static("The server's address")
+                yield Input(value=SERVER_IP, id="server-address")
+                yield Static("The room code, if you are joining a room")
+                yield Input(placeholder="e.g. K7QXM", id="room-code")
+                yield Checkbox("Public room (listed in the room finder)", value=True, id="public")
+                with Horizontal(id="join-buttons"):
+                    yield Button("Join room", id="join", variant="primary")
+                    yield Button("Create room", id="create")
+                yield Static(id="status")
+            with Vertical(id="room-finder"):
+                yield Static("ROOMS", id="room-finder-title")
+                yield DataTable(id="rooms", cursor_type="row")
+                yield Static(id="room-finder-status")
         yield Footer()
+
+    def on_mount(self) -> None:
+        self.query_one("#rooms", DataTable).add_columns("Room", "Players", "Status")
+        self.watch_rooms()
 
     @on(Button.Pressed, "#join")
     def join_pressed(self) -> None:
@@ -298,6 +320,57 @@ class JoinScreen(Screen):
     @on(Button.Pressed, "#create")
     def create_pressed(self) -> None:
         self.enter_room(room_code=None)
+
+    @on(DataTable.RowSelected, "#rooms")
+    def room_selected(self, event: DataTable.RowSelected) -> None:
+        """Enter (or a click on the highlighted room) joins that room."""
+        room_code = event.row_key.value
+        self.query_one("#room-code", Input).value = room_code
+        self.enter_room(room_code)
+
+    # --- room finder ---------------------------------------------------------------------
+
+    @work(exclusive=True, group="room-finder")
+    async def watch_rooms(self) -> None:
+        """Keep the room finder up to date while this screen is open."""
+        while True:
+            await self.refresh_rooms()
+            await asyncio.sleep(ROOM_LIST_INTERVAL)
+
+    async def refresh_rooms(self) -> None:
+        """Ask the server in the server-address field for its public rooms, and show them."""
+        try:
+            server_address = parse_address(self.value("#server-address"), SERVER_PORT)
+        except ValueError:
+            self.show_rooms([], "Fill in the server's address to see its rooms.")
+            return
+        try:
+            rooms = await list_rooms(server_address)
+        except RoomError:
+            self.show_rooms([], f"No answer from the server at {show(server_address)}.")
+            return
+        if rooms:
+            self.show_rooms(rooms, "Pick a room and press Enter to join it.")
+        else:
+            self.show_rooms(rooms, "No public rooms yet. Create one!")
+
+    def show_rooms(self, rooms: list[dict], note: str) -> None:
+        self.query_one("#room-finder-status", Static).update(note)
+        if rooms == self.rooms:
+            return  # rebuilding the table would move the highlight back to the top
+        self.rooms = rooms
+        table = self.query_one("#rooms", DataTable)
+        highlighted = None
+        if table.row_count:
+            highlighted = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+        table.clear()
+        for room in rooms:
+            table.add_row(room["room_code"], f"{room['player_count']}/{room['capacity']}",
+                          room["status"], key=room["room_code"])
+        if highlighted in {room["room_code"] for room in rooms}:
+            table.move_cursor(row=table.get_row_index(highlighted))
+
+    # --- entering a room -----------------------------------------------------------------
 
     @work
     async def enter_room(self, room_code: str | None) -> None:
@@ -313,7 +386,7 @@ class JoinScreen(Screen):
             return
 
         log_file = start_logging(address[0])
-        self.set_buttons_disabled(True)
+        self.set_controls_disabled(True)
         self.show_status("Joining..." if room_code else "Creating a room...")
         room = None
         try:
@@ -321,16 +394,20 @@ class JoinScreen(Screen):
             if room_code:
                 await room.join(room_code)
             else:
-                await room.create(capacity=ROOM_CAPACITY)
+                await room.create(capacity=ROOM_CAPACITY,
+                                  public=self.query_one("#public", Checkbox).value)
         except (OSError, RoomError) as error:
             if room is not None:
                 await room.node.stop()  # so this address can be tried again
             self.show_status(f"That didn't work: {error}")
-            self.set_buttons_disabled(False)
+            self.set_controls_disabled(False)
             return
 
         self.app.room = room
-        self.app.switch_screen(GameScreen(room, log_file))
+        if room.status() == M.STATUS_WAITING:
+            self.app.switch_screen(LobbyScreen(room, log_file))
+        else:
+            self.app.switch_screen(GameScreen(room, log_file))  # joined a game in progress
 
     def value(self, selector: str) -> str:
         return self.query_one(selector, Input).value.strip()
@@ -338,9 +415,73 @@ class JoinScreen(Screen):
     def show_status(self, text: str) -> None:
         self.query_one("#status", Static).update(text)
 
-    def set_buttons_disabled(self, disabled: bool) -> None:
-        for button in self.query(Button):
-            button.disabled = disabled
+    def set_controls_disabled(self, disabled: bool) -> None:
+        """While joining or creating, so a second click can't start another attempt."""
+        for widget in self.query("Button, Checkbox, DataTable"):
+            widget.disabled = disabled
+
+
+def room_subtitle(room: Room, log_file: Path) -> str:
+    role = "host" if room.is_host() else f"host is player {room.host_id()}"
+    return f"Room {room.room_code}, player {room.player_id} ({role}), log: {log_file}"
+
+
+class LobbyScreen(Screen):
+    """Before the game starts: who is in the room, and a Start game button for the host.
+    When the game starts, everyone moves on to the GameScreen."""
+
+    def __init__(self, room: Room, log_file: Path) -> None:
+        super().__init__()
+        self.room = room
+        self.log_file = log_file
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        with Vertical(id="lobby"):
+            yield Static(f"Room {self.room.room_code}", id="lobby-code")
+            yield Static("Others can join with this room code.", id="lobby-hint")
+            yield PlayerList(self.room)
+            yield Button("Start game", id="start", variant="success")
+            yield Static(id="lobby-status")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.room.add_listener(self.room_changed)
+        self.room_changed()
+
+    def on_unmount(self) -> None:
+        self.room.remove_listener(self.room_changed)
+
+    def room_changed(self) -> None:
+        """Someone joined or left, the host changed (only the host can start), or the game started."""
+        if self.room.status() != M.STATUS_WAITING:
+            self.room.remove_listener(self.room_changed)  # switch only once
+            self.app.switch_screen(GameScreen(self.room, self.log_file))
+            return
+        self.app.sub_title = room_subtitle(self.room, self.log_file)
+        is_host = self.room.is_host()
+        self.query_one("#start", Button).display = is_host
+        if is_host:
+            note = "Start the game when everyone is here."
+        else:
+            host_id = self.room.host_id()
+            host = self.room.names().get(host_id) or f"player {host_id}"
+            note = f"Waiting for {host} to start the game..."
+        self.query_one("#lobby-status", Static).update(note)
+
+    @on(Button.Pressed, "#start")
+    def start_pressed(self) -> None:
+        self.query_one("#start", Button).disabled = True
+        # An app worker, not this screen's: the screen is replaced as soon as the status
+        # changes, which would cancel its workers while START_GAME is still being sent.
+        self.app.run_worker(self.start_game(), group="start-game", exclusive=True)
+
+    async def start_game(self) -> None:
+        try:
+            await self.room.start_game(self.room.puzzle.title)  # one puzzle, so its title is the id
+        except RoomError as error:
+            self.app.notify(f"Couldn't start the game: {error}", severity="error")
+            self.query_one("#start", Button).disabled = False
 
 
 class GameScreen(Screen):
@@ -367,9 +508,7 @@ class GameScreen(Screen):
         self.show_selection(grid.selected_word)
 
     def show_role(self) -> None:
-        role = "host" if self.room.is_host() else f"host is player {self.room.host_id()}"
-        self.app.sub_title = (f"Room {self.room.room_code}, player {self.room.player_id} ({role}), "
-                              f"log: {self.log_file}")
+        self.app.sub_title = room_subtitle(self.room, self.log_file)
 
     @on(CrosswordGrid.SelectionChanged)
     def selection_changed(self, message: CrosswordGrid.SelectionChanged) -> None:
@@ -391,6 +530,44 @@ class CrosswordApp(App):
     }
     #join-form Input {
         margin-bottom: 1;
+    }
+    #public {
+        margin-bottom: 1;
+    }
+    #room-finder {
+        margin: 1 2;
+    }
+    #room-finder-title {
+        text-style: bold;
+        margin-bottom: 1;
+    }
+    #rooms {
+        height: auto;
+        max-height: 20;
+    }
+    #room-finder-status {
+        margin-top: 1;
+    }
+    #lobby {
+        width: 60;
+        height: auto;
+        margin: 1 2;
+    }
+    #lobby-code {
+        width: auto;
+        border: round $accent;
+        padding: 0 2;
+        text-style: bold;
+    }
+    #lobby-hint {
+        color: $text-muted;
+        margin-bottom: 1;
+    }
+    #lobby PlayerList {
+        margin: 0 0 1 0;
+    }
+    #lobby-status {
+        margin-top: 1;
     }
     #join-buttons {
         height: auto;

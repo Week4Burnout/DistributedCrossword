@@ -14,6 +14,15 @@ def test_create_gives_unique_codes_and_stores_only_the_key_hash():
     assert a.key_hash == hash_key(key) and key not in vars(a).values()
 
 
+def test_public_rooms_leaves_out_private_rooms_but_they_can_still_be_joined():
+    reg = RoomRegistry()
+    first, _ = reg.create("alice", HOST, 4)
+    private, _ = reg.create("bob", HOST, 4, public=False)
+    last, _ = reg.create("carol", HOST, 4, public=True)
+    assert reg.public_rooms() == [first, last]                  # oldest first
+    assert reg.find_for_join(private.room_code) is private
+
+
 def test_find_for_join_reports_missing_and_full_rooms():
     reg = RoomRegistry()
     record, key = reg.create("alice", HOST, 2)

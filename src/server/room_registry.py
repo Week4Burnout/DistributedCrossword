@@ -18,13 +18,14 @@ def hash_key(room_key):
 
 
 class RoomRecord:
-    def __init__(self, room_code, key_hash, host_id, host_address, capacity):
+    def __init__(self, room_code, key_hash, host_id, host_address, capacity, public=True):
         self.room_code = room_code
         self.key_hash = key_hash          # only the hash of the room key is stored
         self.host_id = host_id
         self.host_address = host_address
         self.epoch = 1                    # +1 on every host change
         self.capacity = capacity
+        self.public = public              # listed in the room finder
         self.players = [host_id]
         self.status = STATUS_WAITING
 
@@ -34,12 +35,20 @@ class RoomRegistry:
         self.rooms = {}                   # room_code -> RoomRecord
         self._rng = rng or random.Random()
 
-    def create(self, host_id, host_address, capacity):
-        """Make a room with a unique code. Returns (record, room_key)."""
+    def create(self, host_id, host_address, capacity, public=True):
+        """Make a room with a unique code. Returns (record, room_key).
+
+        A private room (public=False) can be joined by its code but isn't listed.
+        """
         code = self._new_code()
         room_key = secrets.token_hex(16)
-        self.rooms[code] = RoomRecord(code, hash_key(room_key), host_id, host_address, capacity)
+        self.rooms[code] = RoomRecord(code, hash_key(room_key), host_id, host_address,
+                                      capacity, public)
         return self.rooms[code], room_key
+
+    def public_rooms(self):
+        """The rooms listed in the room finder, oldest first."""
+        return [record for record in self.rooms.values() if record.public]
 
     def find_for_join(self, room_code, player_id=None):
         """Return the room, or raise LookupError(reason) if it can't be joined."""

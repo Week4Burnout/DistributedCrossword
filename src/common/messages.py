@@ -30,6 +30,8 @@ JOIN_REJECT = "JOIN_REJECT"            # sent by the server OR by the host
 ROOM_UPDATE = "ROOM_UPDATE"
 REGISTER_HOST = "REGISTER_HOST"
 REGISTER_HOST_OK = "REGISTER_HOST_OK"
+LIST_ROOMS = "LIST_ROOMS"              # the room finder: which public rooms are there?
+ROOM_LIST = "ROOM_LIST"
 
 # --- Player <-> player: membership (src/room/membership.py) -----------------
 JOIN_REQUEST = "JOIN_REQUEST"
@@ -69,9 +71,11 @@ REASON_TIMEOUT = "timeout"
 #   address       = [ip, port]
 #   peers         = list of {"player_id": int, "address": [ip, port], "name": str}
 #   grid_snapshot = list of CELL_UPDATE payloads, one per cell that has been written
+#   rooms         = list of {"room_code": str, "player_count": int, "capacity": int,
+#                   "status": str}, one per public room, oldest first
 PAYLOAD_FIELDS = {
     # client/host -> server -> client/host
-    CREATE_ROOM:      ["player_id", "address"],          # optional: "capacity"
+    CREATE_ROOM:      ["player_id", "address"],          # optional: "capacity", "public"
     CREATE_ROOM_OK:   ["room_code", "room_key", "epoch", "capacity"],
     JOIN_ROOM:        ["room_code"],
     JOIN_REDIRECT:    ["host_id", "host_address"],
@@ -79,6 +83,8 @@ PAYLOAD_FIELDS = {
     ROOM_UPDATE:      ["players", "status", "room_key_proof"],
     REGISTER_HOST:    ["room_key_proof", "address"],
     REGISTER_HOST_OK: ["epoch"],
+    LIST_ROOMS:       [],
+    ROOM_LIST:        ["rooms"],
 
     # membership
     JOIN_REQUEST:     ["address", "name"],

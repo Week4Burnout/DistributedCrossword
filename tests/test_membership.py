@@ -212,6 +212,29 @@ async def test_start_game_reaches_everyone_and_the_server(room):
     assert bob.puzzle_id == "p1" and c.record(code).status == M.STATUS_ONGOING
 
 
+async def test_start_game_tells_everyones_listeners(room):
+    c, alice, bob, carol, code = room
+    seen = {room.name: [] for room in (alice, bob)}
+    for room in (alice, bob):
+        room.add_listener(lambda room=room: seen[room.name].append(room.status()))
+    await c.run(alice.start_game("p1"))
+    assert seen == {"alice": [M.STATUS_ONGOING], "bob": [M.STATUS_ONGOING]}
+
+
+async def test_a_listener_can_remove_itself_without_the_next_one_missing_out(room):
+    c, alice, bob, carol, code = room
+    calls = []
+
+    def once():
+        calls.append("once")
+        alice.remove_listener(once)
+
+    alice.add_listener(once)
+    alice.add_listener(lambda: calls.append("always"))
+    await c.run(alice.start_game("p1"))
+    assert calls == ["once", "always"]
+
+
 async def test_a_player_joining_mid_game_sees_the_game(room):
     c, alice, bob, carol, code = room
     await c.run(alice.start_game("p1"))

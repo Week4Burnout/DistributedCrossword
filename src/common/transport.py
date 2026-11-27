@@ -12,6 +12,9 @@ disconnect listeners are told.
     transport.add_disconnect_listener(on_lost)          # async def on_lost(address)
     await transport.start()
     await transport.send(("127.0.0.3", 8765), msg)
+
+A client that isn't listening anywhere yet (a player browsing the server's rooms) uses
+`await request(address, msg)` instead: one message, one reply, then the connection closes.
 """
 
 import asyncio
@@ -48,6 +51,20 @@ def parse_address(text: str, default_port: int) -> Address:
 
 def show(address: Address) -> str:
     return f"{address[0]}:{address[1]}"
+
+
+async def request(address: Address, msg: dict, timeout: float = OPEN_TIMEOUT) -> dict:
+    """Send `msg` over a new connection, return the first reply, and close the connection.
+
+    The URL has no `from`, so the other side answers over this connection but doesn't
+    keep it as a connection to a node. Raises OSError, TimeoutError or WebSocketException
+    if there is no reply, and ValueError if the reply is not a valid message.
+    """
+    async with asyncio.timeout(timeout):
+        async with connect(f"ws://{show(address)}/", proxy=None, ping_interval=None,
+                           close_timeout=CLOSE_TIMEOUT) as connection:
+            await connection.send(M.encode(msg))
+            return M.decode(await connection.recv())
 
 
 class Transport:
@@ -122,9 +139,23 @@ class Transport:
     async def _accept(self, connection: ServerConnection) -> None:
         """Runs for every connection another node opens to us, for as long as it stays open."""
         sender = parse_qs(urlsplit(connection.request.path).query).get("from")
-        address = parse_address(sender[0], 0) if sender else connection.remote_address[:2]
+        if not sender:
+            await self._answer(connection)
+            return
+        address = parse_address(sender[0], 0)
         self._add(address, connection)
         await self._receive(address, connection)
+
+    async def _answer(self, connection: ServerConnection) -> None:
+        """A request() from a client that isn't listening anywhere: answer its messages.
+        Nothing can be sent to it later, so the connection isn't kept with the others
+        and the disconnect listeners aren't told when it closes."""
+        remote = connection.remote_address[:2]
+        try:
+            async for text in connection:
+                await self._dispatch(remote, text, connection)
+        except ConnectionClosed:
+            pass
 
     def _add(self, address: Address, connection: Connection) -> None:
         self._connections.setdefault(address, []).append(connection)

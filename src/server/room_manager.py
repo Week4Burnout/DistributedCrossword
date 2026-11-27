@@ -27,12 +27,15 @@ class RoomManager:
         self.node.register_handler(M.JOIN_ROOM, self.on_join_room)
         self.node.register_handler(M.ROOM_UPDATE, self.on_room_update)
         self.node.register_handler(M.REGISTER_HOST, self.on_register_host)
+        self.node.register_handler(M.LIST_ROOMS, self.on_list_rooms)
 
     async def on_create_room(self, msg, reply):
         p = msg["payload"]
         record, room_key = self.registry.create(
-            p["player_id"], p["address"], p.get("capacity") or DEFAULT_CAPACITY)
-        log.info("room %s created by %s", record.room_code, record.host_id)
+            p["player_id"], p["address"], p.get("capacity") or DEFAULT_CAPACITY,
+            public=bool(p.get("public", True)))
+        log.info("room %s (%s) created by %s", record.room_code,
+                 "public" if record.public else "private", record.host_id)
         await reply(self._msg(M.CREATE_ROOM_OK, record.room_code, record.epoch,
                               {"room_code": record.room_code, "room_key": room_key,
                                "epoch": record.epoch, "capacity": record.capacity}))
@@ -68,6 +71,13 @@ class RoomManager:
             return
         log.info("room %s: new host %s (epoch %d)", msg["room_code"], msg["from"], epoch)
         await reply(self._msg(M.REGISTER_HOST_OK, msg["room_code"], epoch, {"epoch": epoch}))
+
+    async def on_list_rooms(self, msg, reply):
+        # Not logged: the join screen asks every few seconds.
+        rooms = [{"room_code": r.room_code, "player_count": len(r.players),
+                  "capacity": r.capacity, "status": r.status}
+                 for r in self.registry.public_rooms()]
+        await reply(self._msg(M.ROOM_LIST, None, None, {"rooms": rooms}))
 
     @staticmethod
     def _msg(msg_type, room_code, epoch, payload):

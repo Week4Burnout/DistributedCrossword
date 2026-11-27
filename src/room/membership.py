@@ -16,6 +16,9 @@ every local write or move is broadcast, and every received one is merged.
 Handles: JOIN_REQUEST, JOIN_ACCEPT, JOIN_REJECT, PEER_JOINED, HELLO,
          LEAVE_ROOM, START_GAME, CELL_UPDATE, GRID_SNAPSHOT, CURSOR,
          and the server replies CREATE_ROOM_OK, JOIN_REDIRECT, REGISTER_HOST_OK.
+
+list_rooms(server_address) asks the server for its public rooms (the room finder)
+before there is a Room.
 """
 
 
@@ -24,7 +27,10 @@ import inspect
 import logging
 import time
 
+from websockets.exceptions import WebSocketException
+
 from src.common import messages as M
+from src.common.transport import request
 from src.room.crdt import Board, change_from_payload, change_to_payload
 from src.room.presence import Presence, position_from_payload, position_to_payload
 
@@ -32,7 +38,7 @@ log = logging.getLogger("room.membership")
 
 
 class RoomError(Exception):
-    """create() or join() failed. ``reason`` is one of the REASON_* constants."""
+    """create(), join() or list_rooms() failed. ``reason`` is one of the REASON_* constants."""
 
     def __init__(self, reason):
         super().__init__(reason)
@@ -42,6 +48,20 @@ class RoomError(Exception):
 def _addr(value):
     """JSON turns (ip, port) into [ip, port]; always store tuples."""
     return (value[0], int(value[1]))
+
+
+async def list_rooms(server_address):
+    """The server's public rooms, oldest first: a list of
+    {"room_code", "player_count", "capacity", "status"}.
+
+    Uses a one-off connection, so the player needs no address of their own yet.
+    Raises RoomError(REASON_TIMEOUT) if the server doesn't answer, like join().
+    """
+    try:
+        reply = await request(_addr(server_address), M.make_msg(M.LIST_ROOMS, None))
+    except (OSError, TimeoutError, WebSocketException, ValueError):
+        raise RoomError(M.REASON_TIMEOUT) from None
+    return reply["payload"]["rooms"]                # the server answers with ROOM_LIST
 
 
 class Room:
@@ -94,11 +114,12 @@ class Room:
         self.node.add_disconnect_listener(self._on_disconnect)
 
     # --- actions (called by ui / main) ------------------------------------------
-    async def create(self, capacity=None):
+    async def create(self, capacity=None, public=True):
         """Ask the server for a new room; this player becomes host, as player 0.
-        Returns room_code."""
+        A private room isn't listed in the room finder. Returns room_code."""
         reply = await self._request(self.server_address, M.CREATE_ROOM, {
-            "player_id": 0, "address": list(self.node.address), "capacity": capacity})
+            "player_id": 0, "address": list(self.node.address), "capacity": capacity,
+            "public": public})
         p = reply["payload"]
         self.room_code, self.room_key, self._epoch = p["room_code"], p["room_key"], p["epoch"]
         self.capacity = p["capacity"]
@@ -146,6 +167,7 @@ class Room:
         if self._status == M.STATUS_ONGOING:
             raise RoomError("already_started")
         self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
+        self._changed()
         await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
         await self._send_room_update()
 
@@ -184,8 +206,14 @@ class Room:
         return self._status
 
     def add_listener(self, listener):
-        """Register a function to call whenever someone joins or leaves, or the host changes."""
+        """Register a function to call whenever someone joins or leaves, the host
+        changes, or the game starts."""
         self._listeners.append(listener)
+
+    def remove_listener(self, listener):
+        """Stop calling `listener`, e.g. when the screen that showed the room is gone."""
+        if listener in self._listeners:
+            self._listeners.remove(listener)
 
     async def set_host(self, new_host_id):
         """
@@ -294,6 +322,7 @@ class Room:
     async def _on_start_game(self, msg, reply):
         if self.in_room:
             self._status, self.puzzle_id = M.STATUS_ONGOING, msg["payload"]["puzzle_id"]
+            self._changed()
 
     async def _on_cell_update(self, msg, reply):
         if self.in_room:
@@ -352,7 +381,7 @@ class Room:
             self.board.merge(change_from_payload(payload))
 
     def _changed(self):
-        for listener in self._listeners:
+        for listener in list(self._listeners):       # a listener may remove itself
             listener()
 
     async def _request(self, address, msg_type, payload, room_code=None):
