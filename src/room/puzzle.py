@@ -41,7 +41,10 @@ class Entry:
 class Puzzle:
     """The grid's shape, its clue numbers and its words (entries) with their clues."""
 
-    def __init__(self, title: str, grid: list[str], clues: dict[str, dict[str, str]]) -> None:
+    def __init__(
+        self, title: str, grid: list[str], clues: dict[str, dict[str, str]], puzzle_id: str = ""
+    ) -> None:
+        self.id = puzzle_id  # the puzzle file's name without ".json"; players exchange this
         self.title = title
         self.solution = grid  # the answer, row by row; BLOCK marks black squares
         self.rows = len(grid)
@@ -160,6 +163,6 @@ def load_puzzle(path: str | Path) -> Puzzle:
         raise PuzzleError(f"{path}: 'clues' must be an object with 'across' and 'down'")
 
     try:
-        return Puzzle(str(data.get("title", path.stem)), grid, clues)
+        return Puzzle(str(data.get("title", path.stem)), grid, clues, path.stem)
     except PuzzleError as error:
         raise PuzzleError(f"{path}: {error}") from None

@@ -259,6 +259,9 @@ class PlayerList(Static):
         self.room.add_listener(self.show)
         self.show()
 
+    def on_unmount(self) -> None:
+        self.room.remove_listener(self.show)
+
     def show(self) -> None:
         text = Text("PLAYERS\n", style="bold")
         for player_id, name in self.room.names().items():
@@ -323,7 +326,7 @@ class JoinScreen(Screen):
                 await room.join(room_code)
             else:
                 await room.create(capacity=ROOM_CAPACITY)
-                await room.start_game(self.app.puzzle.title)  # the room is "ongoing" from here
+                await room.start_game(room.puzzle.id)  # the room is "ongoing" from here
         except (OSError, RoomError) as error:
             if room is not None:
                 await room.node.stop()  # so this address can be tried again
@@ -349,6 +352,7 @@ class GameScreen(Screen):
     def __init__(self, room: Room, log_file: Path) -> None:
         super().__init__()
         self.room = room
+        self.puzzle = room.puzzle  # the puzzle this screen shows; a new game needs a new screen
         self.log_file = log_file
 
     def compose(self) -> ComposeResult:
@@ -366,21 +370,31 @@ class GameScreen(Screen):
 
     def on_mount(self) -> None:
         self.room.add_listener(self.show_role)
+        self.app.title = self.puzzle.title
         self.show_role()
         grid = self.query_one(CrosswordGrid)
         grid.focus()
         self.show_selection(grid.selected_word)
 
+    def on_unmount(self) -> None:
+        self.room.remove_listener(self.show_role)
+
     def show_role(self) -> None:
+        if self.room.puzzle is not self.puzzle or self.room.board is not self.query_one(CrosswordGrid).board:
+            self.app.switch_screen(GameScreen(self.room, self.log_file))  # a new game began
+            return
         role = "host" if self.room.is_host() else f"host is player {self.room.host_id()}"
         self.app.sub_title = (f"Room {self.room.room_code}, player {self.room.player_id} ({role}), "
                               f"status: {self.room.status()}, log: {self.log_file}")
         if self.room.status() == M.STATUS_COMPLETED:
             self.query_one("#result", Static).update("Puzzle solved! The game is completed.")
-            self.query_one("#check", Button).disabled = True
+            self.query_one("#check", Button).label = "Start new game"
 
     @on(Button.Pressed, "#check")
     async def check_pressed(self) -> None:
+        if self.room.status() == M.STATUS_COMPLETED:
+            await self.room.new_game()  # show_role() switches to the new game's screen
+            return
         if await self.room.check_solution():
             return  # show_role() has announced the completion
         self.query_one("#result", Static).update("Not correct yet, keep going.")

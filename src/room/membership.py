@@ -52,6 +52,8 @@ class Room:
         self.name = name
         self.timeout = timeout             # seconds to wait for a reply
         self.on_host_lost = None   # set by main.py: called when the host leaves or times out
+        self.puzzle_ids = lambda: []        # set by main.py: ids of all available puzzles
+        self.load_puzzle = None             # set by main.py: puzzle id -> Puzzle
 
         self.player_id = None              # handed out by the host when joining
         self.board = None                  # Board and Presence exist once the id is known
@@ -130,6 +132,7 @@ class Room:
         p = accept["payload"]
         self.room_code, self.room_key, self.capacity = room_code, p["room_key"], p["capacity"]
         self._status, self.puzzle_id = p["status"], p["puzzle"]
+        self._use_puzzle(self.puzzle_id)
         self._enter(p["player_id"], p["host_id"])
         for peer in p["peers"]:
             self._add_peer(peer["player_id"], _addr(peer["address"]), peer["name"])
@@ -166,6 +169,24 @@ class Room:
                 await self._send_room_update()
         return True
 
+    async def new_game(self):
+        """After a completed game, any player: move everyone on to the next puzzle.
+
+        The next puzzle is the one after the current one in id order, so players who
+        press the button at the same moment all pick the same puzzle.
+        """
+        if not self.in_room or self._status != M.STATUS_COMPLETED:
+            raise RoomError("not_completed")
+        ids = sorted(self.puzzle_ids())
+        if self.puzzle_id in ids:
+            puzzle_id = ids[(ids.index(self.puzzle_id) + 1) % len(ids)]
+        else:
+            puzzle_id = ids[0] if ids else self.puzzle_id
+        self._begin(puzzle_id)
+        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
+        if self.is_host():
+            await self._send_room_update()
+
     async def leave(self):
         """Broadcast LEAVE_ROOM (and update the server if host)."""
         if not self.in_room:
@@ -201,8 +222,13 @@ class Room:
         return self._status
 
     def add_listener(self, listener):
-        """Register a function to call whenever someone joins or leaves, or the host changes."""
+        """Register a function to call whenever someone joins or leaves, the host changes
+        or the game's status changes."""
         self._listeners.append(listener)
+
+    def remove_listener(self, listener):
+        if listener in self._listeners:
+            self._listeners.remove(listener)
 
     async def set_host(self, new_host_id):
         """
@@ -309,8 +335,15 @@ class Room:
             await self.on_peer_left(peer_id)
 
     async def _on_start_game(self, msg, reply):
-        if self.in_room:
-            self._status, self.puzzle_id = M.STATUS_ONGOING, msg["payload"]["puzzle_id"]
+        if not self.in_room:
+            return
+        puzzle_id = msg["payload"]["puzzle_id"]
+        if self._status == M.STATUS_ONGOING and puzzle_id == self.puzzle_id:
+            return                                   # a repeat, or the same new game twice
+        was_completed = self._status == M.STATUS_COMPLETED
+        self._begin(puzzle_id, fresh_board=was_completed)
+        if was_completed and self.is_host():
+            await self._send_room_update()           # only the host may update the server
 
     async def _on_puzzle_completed(self, msg, reply):
         if self.in_room and self._status != M.STATUS_COMPLETED:
@@ -322,7 +355,10 @@ class Room:
     async def _on_cell_update(self, msg, reply):
         if self.in_room:
             change = change_from_payload(msg["payload"])
-            self.board.merge(change)
+            try:
+                self.board.merge(change)
+            except ValueError:
+                return                               # a late update from the previous puzzle
             log.info("[%s] received %s from %s", self.player_id, _describe(change), msg["from"])
 
     async def _on_grid_snapshot(self, msg, reply):
@@ -351,6 +387,22 @@ class Room:
         self.in_room, self._joining = True, False
         self._changed()
 
+    def _use_puzzle(self, puzzle_id):
+        """Switch to the puzzle with this id, if it is another one that we can load."""
+        if self.load_puzzle is not None and puzzle_id and puzzle_id != getattr(self.puzzle, "id", None):
+            self.puzzle = self.load_puzzle(puzzle_id)
+
+    def _begin(self, puzzle_id, fresh_board=True):
+        """Start playing `puzzle_id` on an empty board and tell the listeners."""
+        self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
+        self._use_puzzle(puzzle_id)
+        if fresh_board:
+            self.board = Board(self.puzzle, self.player_id)
+            self.board.add_local_listener(self._send_change)
+            self.presence = Presence(self.player_id)
+            self.presence.add_local_listener(self._send_position)
+        self._changed()
+
     def _add_peer(self, player_id, address, name):
         for old_id in [pid for pid, a in self._peers.items() if a == address and pid != player_id]:
             del self._peers[old_id]                  # restarted at the same address
@@ -373,7 +425,10 @@ class Room:
 
     def _merge_snapshot(self, snapshot):
         for payload in snapshot:
-            self.board.merge(change_from_payload(payload))
+            try:
+                self.board.merge(change_from_payload(payload))
+            except ValueError:
+                pass                                 # not a square of this puzzle
 
     def _changed(self):
         for listener in self._listeners:

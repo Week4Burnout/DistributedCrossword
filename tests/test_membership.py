@@ -290,3 +290,22 @@ async def test_check_solution_completes_the_game_for_everyone(room):
     assert await c.run(bob.check_solution())
     assert alice.status() == bob.status() == carol.status() == M.STATUS_COMPLETED
     assert c.record(code).status == M.STATUS_COMPLETED
+
+
+async def test_new_game_after_completion_moves_everyone_to_the_next_puzzle(room):
+    c, alice, bob, carol, code = room
+    for r in (alice, bob, carol):
+        r.puzzle_ids = lambda: ["p1", "p2"]
+        r.load_puzzle = lambda pid: PUZZLE
+    await c.run(alice.start_game("p1"))
+    with pytest.raises(RoomError):
+        await bob.new_game()                           # the game isn't completed yet
+    for r in (alice, bob, carol):
+        r._status = M.STATUS_COMPLETED
+    bob.board.write((0, 0), "H")
+    await c.net.settle()
+    await c.run(bob.new_game())
+    assert alice.puzzle_id == bob.puzzle_id == carol.puzzle_id == "p2"
+    assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
+    assert letters(alice) == letters(bob) == letters(carol) == {}
+    assert c.record(code).status == M.STATUS_ONGOING
