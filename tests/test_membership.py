@@ -270,3 +270,23 @@ async def test_host_leaving_triggers_an_election_and_the_new_host_registers(room
     dave = c.player("dave")                            # the server now sends joiners to carol
     await c.run(dave.join(code))
     assert set(dave.peers()) == {bob.player_id, carol.player_id}
+
+
+async def test_check_solution_completes_the_game_for_everyone(room):
+    c, alice, bob, carol, code = room
+    await c.run(alice.start_game("p1"))
+    # OpenPuzzle has no grid, so give the rooms a 1x2 puzzle whose answer is "HI".
+    answer = {(0, 0): "H", (0, 1): "I"}
+    for r in (alice, bob, carol):
+        r.puzzle = type("P", (), {"is_open": lambda s, cell: True,
+                                  "is_solved": lambda s, get: all(get(k) == v for k, v in answer.items())})()
+    bob.board.write((0, 0), "H")
+    bob.board.write((0, 1), "X")
+    await c.net.settle()
+    assert not await c.run(bob.check_solution())       # wrong: still ongoing
+    assert alice.status() == bob.status() == M.STATUS_ONGOING
+    bob.board.write((0, 1), "I")
+    await c.net.settle()
+    assert await c.run(bob.check_solution())
+    assert alice.status() == bob.status() == carol.status() == M.STATUS_COMPLETED
+    assert c.record(code).status == M.STATUS_COMPLETED

@@ -43,7 +43,7 @@ class Puzzle:
 
     def __init__(self, title: str, grid: list[str], clues: dict[str, dict[str, str]]) -> None:
         self.title = title
-        self.solution = grid  # kept for answer checking, which isn't implemented yet
+        self.solution = grid  # the answer, row by row; BLOCK marks black squares
         self.rows = len(grid)
         self.cols = len(grid[0])
         self.numbers: dict[Cell, int] = {}  # clue number printed in a square
@@ -64,6 +64,15 @@ class Puzzle:
     def is_open(self, cell: Cell) -> bool:
         """True for a white square, i.e. one that can hold a letter."""
         return self.in_bounds(cell) and not self.is_block(cell)
+
+    def is_solved(self, letter_at) -> bool:
+        """True if `letter_at(cell)` gives the right letter in every white square."""
+        return all(
+            letter_at((row, col)).upper() == char
+            for row, line in enumerate(self.solution)
+            for col, char in enumerate(line)
+            if char != BLOCK
+        )
 
     def entry_at(self, cell: Cell, direction: str) -> Entry | None:
         """The word running in `direction` through `cell`, if there is one."""

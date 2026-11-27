@@ -12,6 +12,7 @@ from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Button, Footer, Header, Input, Static
 
+from src.common import messages as M
 from src.common.log import start_logging
 from src.common.transport import PLAYER_PORT, SERVER_PORT, parse_address
 from src.room.crdt import Board
@@ -322,6 +323,7 @@ class JoinScreen(Screen):
                 await room.join(room_code)
             else:
                 await room.create(capacity=ROOM_CAPACITY)
+                await room.start_game(self.app.puzzle.title)  # the room is "ongoing" from here
         except (OSError, RoomError) as error:
             if room is not None:
                 await room.node.stop()  # so this address can be tried again
@@ -351,7 +353,10 @@ class GameScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Static(id="current-clue")
+        with Horizontal(id="top-bar"):
+            yield Static(id="current-clue")
+            yield Button("Check solution", id="check")
+        yield Static(id="result")
         with Horizontal():
             yield CrosswordGrid(self.room.puzzle, self.room.board, self.room.presence)
             with Vertical(id="sidebar"):
@@ -369,7 +374,17 @@ class GameScreen(Screen):
     def show_role(self) -> None:
         role = "host" if self.room.is_host() else f"host is player {self.room.host_id()}"
         self.app.sub_title = (f"Room {self.room.room_code}, player {self.room.player_id} ({role}), "
-                              f"log: {self.log_file}")
+                              f"status: {self.room.status()}, log: {self.log_file}")
+        if self.room.status() == M.STATUS_COMPLETED:
+            self.query_one("#result", Static).update("Puzzle solved! The game is completed.")
+            self.query_one("#check", Button).disabled = True
+
+    @on(Button.Pressed, "#check")
+    async def check_pressed(self) -> None:
+        if await self.room.check_solution():
+            return  # show_role() has announced the completion
+        self.query_one("#result", Static).update("Not correct yet, keep going.")
+        self.query_one(CrosswordGrid).focus()
 
     @on(CrosswordGrid.SelectionChanged)
     def selection_changed(self, message: CrosswordGrid.SelectionChanged) -> None:
@@ -401,7 +416,14 @@ class CrosswordApp(App):
     #status {
         margin-top: 1;
     }
+    #top-bar {
+        height: auto;
+    }
+    #result {
+        margin: 0 2;
+    }
     #current-clue {
+        width: 1fr;
         margin: 1 2 0 2;
         text-style: bold;
     }

@@ -14,7 +14,7 @@ The Room owns this player's Board (letters) and Presence (who is on which square
 every local write or move is broadcast, and every received one is merged.
 
 Handles: JOIN_REQUEST, JOIN_ACCEPT, JOIN_REJECT, PEER_JOINED, HELLO,
-         LEAVE_ROOM, START_GAME, CELL_UPDATE, GRID_SNAPSHOT, CURSOR,
+         LEAVE_ROOM, START_GAME, PUZZLE_COMPLETED, CELL_UPDATE, GRID_SNAPSHOT, CURSOR,
          and the server replies CREATE_ROOM_OK, JOIN_REDIRECT, REGISTER_HOST_OK.
 """
 
@@ -85,6 +85,7 @@ class Room:
             M.HELLO: self._on_hello,
             M.LEAVE_ROOM: self._on_leave_room,
             M.START_GAME: self._on_start_game,
+            M.PUZZLE_COMPLETED: self._on_puzzle_completed,
             M.CELL_UPDATE: self._on_cell_update,
             M.GRID_SNAPSHOT: self._on_grid_snapshot,
             M.CURSOR: self._on_cursor,
@@ -143,11 +144,27 @@ class Room:
         """Host only: broadcast START_GAME and send ROOM_UPDATE to the server."""
         if not self.is_host():
             raise RoomError("not_host")
-        if self._status == M.STATUS_ONGOING:
+        if self._status in (M.STATUS_ONGOING, M.STATUS_COMPLETED):
             raise RoomError("already_started")
         self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
         await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
         await self._send_room_update()
+
+    async def check_solution(self):
+        """Compare this player's board with the puzzle's solution.
+
+        Returns True if it is correct. The first correct check completes the game:
+        everyone is told with PUZZLE_COMPLETED and the host updates the server.
+        """
+        if not self.in_room or not self.puzzle.is_solved(self.board.get):
+            return False
+        if self._status != M.STATUS_COMPLETED:
+            self._status = M.STATUS_COMPLETED
+            self._changed()
+            await self._broadcast(M.PUZZLE_COMPLETED, {"result": "solved"})
+            if self.is_host():
+                await self._send_room_update()
+        return True
 
     async def leave(self):
         """Broadcast LEAVE_ROOM (and update the server if host)."""
@@ -294,6 +311,13 @@ class Room:
     async def _on_start_game(self, msg, reply):
         if self.in_room:
             self._status, self.puzzle_id = M.STATUS_ONGOING, msg["payload"]["puzzle_id"]
+
+    async def _on_puzzle_completed(self, msg, reply):
+        if self.in_room and self._status != M.STATUS_COMPLETED:
+            self._status = M.STATUS_COMPLETED
+            self._changed()
+            if self.is_host():
+                await self._send_room_update()   # only the host may update the server
 
     async def _on_cell_update(self, msg, reply):
         if self.in_room:
