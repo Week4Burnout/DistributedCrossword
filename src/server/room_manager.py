@@ -32,7 +32,8 @@ class RoomManager:
         p = msg["payload"]
         record, room_key = self.registry.create(
             p["player_id"], p["address"], p.get("capacity") or DEFAULT_CAPACITY)
-        log.info("room %s created by %s", record.room_code, record.host_id)
+        log.info("room=%s event=created host=%s players=1/%d",
+                 record.room_code, record.host_id, record.capacity)
         await reply(self._msg(M.CREATE_ROOM_OK, record.room_code, record.epoch,
                               {"room_code": record.room_code, "room_key": room_key,
                                "epoch": record.epoch, "capacity": record.capacity}))
@@ -52,10 +53,22 @@ class RoomManager:
 
     async def on_room_update(self, msg, reply):
         p = msg["payload"]
-        if not self.registry.update(msg["room_code"], p["room_key_proof"],
-                                    p["players"], p["status"]):
-            log.warning("ROOM_UPDATE for %s ignored: unknown room or wrong key",
-                        msg["room_code"])
+        code = msg["room_code"]
+        before = self.registry.rooms.get(code)
+        old_status = before.status if before else None
+        old_count = len(before.players) if before else 0
+        if not self.registry.update(code, p["room_key_proof"], p["players"], p["status"]):
+            log.warning("ROOM_UPDATE for %s ignored: unknown room or wrong key", code)
+            return
+        after = self.registry.rooms.get(code)  # None if everyone left and the room was deleted
+        if after is None:
+            log.info("room=%s event=closed", code)
+        elif after.status != old_status:
+            log.info("room=%s event=status status=%s players=%d/%d",
+                     code, after.status, len(after.players), after.capacity)
+        elif len(after.players) != old_count:
+            log.info("room=%s event=players players=%d/%d",
+                     code, len(after.players), after.capacity)
         # No reply: ROOM_UPDATE is one-way.
 
     async def on_register_host(self, msg, reply):
@@ -66,7 +79,7 @@ class RoomManager:
             log.warning("REGISTER_HOST for %s ignored: unknown room or wrong key",
                         msg["room_code"])
             return
-        log.info("room %s: new host %s (epoch %d)", msg["room_code"], msg["from"], epoch)
+        log.info("room=%s event=newhost host=%s epoch=%d", msg["room_code"], msg["from"], epoch)
         await reply(self._msg(M.REGISTER_HOST_OK, msg["room_code"], epoch, {"epoch": epoch}))
 
     @staticmethod
