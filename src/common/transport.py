@@ -1,5 +1,5 @@
 """
-Websocket connections between nodes: player to player, and player to server.
+Websocket connections between nodes: player to player, and host to server.
 
 There is one lasting connection per address. The node that opens a connection puts
 the address it listens on in the URL, so the other side knows who it is and can send

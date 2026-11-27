@@ -1,3 +1,6 @@
+"""
+Tracks which player is on what square according to lamport clock and id, similarly as crdt
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass

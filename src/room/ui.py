@@ -396,7 +396,6 @@ class JoinScreen(Screen):
             else:
                 await room.create(capacity=ROOM_CAPACITY,
                                   public=self.query_one("#public", Checkbox).value)
-                await room.start_game(room.puzzle.id)  # the room is "ongoing" from here
         except (OSError, RoomError) as error:
             if room is not None:
                 await room.node.stop()  # so this address can be tried again
