@@ -1,0 +1,22 @@
+{
+    "title": "Mini #2",
+    "grid": [
+        "ABOUT",
+        "W#F#H",
+        "ACTOR",
+        "R#E#E",
+        "DANCE"
+    ],
+    "clues": {
+        "across": {
+            "1": "Concerning; on the subject of",
+            "4": "Performer who plays a role",
+            "5": "Move rhythmically to music"
+        },
+        "down": {
+            "1": "A prize given for an achievement",
+            "2": "Frequently; many times",
+            "3": "The number after two"
+        }
+    }
+}

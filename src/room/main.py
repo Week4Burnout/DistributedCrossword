@@ -15,13 +15,25 @@ from src.room.membership import Room
 from src.room.puzzle import Puzzle, PuzzleError, load_puzzle
 from src.room.ui import CrosswordApp
 
-PUZZLE_FILE = Path(__file__).parent / "puzzles/og-puzzle.json"
+PUZZLE_DIR = Path(__file__).parent / "puzzles"
+PUZZLE_FILE = PUZZLE_DIR / "og-puzzle.json"
+
+
+def puzzle_ids() -> list[str]:
+    """Ids (file names without .json) of all puzzles in the puzzles folder."""
+    return sorted(path.stem for path in PUZZLE_DIR.glob("*.json"))
+
+
+def load_puzzle_by_id(puzzle_id: str) -> Puzzle:
+    return load_puzzle(PUZZLE_DIR / f"{puzzle_id}.json")
 
 
 async def open_room(puzzle: Puzzle, address, server_address, name: str) -> Room:
     """Start listening at `address`, with a Room that is ready to create or join."""
     transport = Transport(address)
     room = Room(transport, puzzle, server_address, name)
+    room.puzzle_ids = puzzle_ids
+    room.load_puzzle = load_puzzle_by_id
     bully = BullyElection(transport, room)
     room.register_handlers()
     bully.register_handlers()

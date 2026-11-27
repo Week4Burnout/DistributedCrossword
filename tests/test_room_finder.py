@@ -17,35 +17,59 @@ from tests.fakes import FakeNetwork, OpenPuzzle
 SERVER = ("10.0.0.100", 9000)
 
 
-async def test_room_list_shows_public_rooms_with_their_player_count():
-    net = FakeNetwork()
-    RoomManager(net.add_node(SERVER)).register_handlers()
-    alice, bob, carol = (Room(net.add_node((f"10.0.0.{i}", 7000)), OpenPuzzle(), SERVER,
-                              name=name, timeout=0.05)
-                         for i, name in enumerate(["alice", "bob", "carol"], start=1))
-    for room in (alice, bob, carol):
-        room.register_handlers()
+class Lobby:
+    """A server and players on the in-memory network, and a way to ask for the room list."""
 
-    async def run(coro):
+    def __init__(self):
+        self.net = FakeNetwork()
+        RoomManager(self.net.add_node(SERVER)).register_handlers()
+        self.next_ip = 1
+
+    def player(self, name):
+        room = Room(self.net.add_node((f"10.0.0.{self.next_ip}", 7000)), OpenPuzzle(), SERVER,
+                    name=name, timeout=0.05)
+        self.next_ip += 1
+        room.register_handlers()
+        return room
+
+    async def run(self, coro):
         task = asyncio.ensure_future(coro)
-        await net.settle()
+        await self.net.settle()
         return await task
 
-    public = await run(alice.create(capacity=4))
-    await run(bob.create(capacity=4, public=False))
-    await run(carol.join(public))
+    async def room_list(self):
+        browser = self.net.add_node(("10.0.0.50", 7000))
+        replies = []
 
-    browser = net.add_node(("10.0.0.50", 7000))
-    replies = []
+        async def on_room_list(msg, reply):
+            replies.append(msg["payload"]["rooms"])
 
-    async def on_room_list(msg, reply):
-        replies.append(msg["payload"]["rooms"])
+        browser.register_handler(M.ROOM_LIST, on_room_list)
+        browser.send(SERVER, M.make_msg(M.LIST_ROOMS, None))
+        await self.net.settle()
+        return replies[0]
 
-    browser.register_handler(M.ROOM_LIST, on_room_list)
-    browser.send(SERVER, M.make_msg(M.LIST_ROOMS, None))
-    await net.settle()
-    assert replies == [[{"room_code": public, "player_count": 2, "capacity": 4,
-                         "status": M.STATUS_WAITING}]]
+
+async def test_room_list_shows_public_rooms_with_their_player_count():
+    lobby = Lobby()
+    alice, bob, carol = lobby.player("alice"), lobby.player("bob"), lobby.player("carol")
+    public = await lobby.run(alice.create(capacity=4))
+    await lobby.run(bob.create(capacity=4, public=False))
+    await lobby.run(carol.join(public))
+    assert await lobby.room_list() == [{"room_code": public, "player_count": 2, "capacity": 4,
+                                        "status": M.STATUS_WAITING}]
+
+
+async def test_an_ongoing_game_is_listed_and_can_be_joined_from_the_list():
+    lobby = Lobby()
+    alice, bob = lobby.player("alice"), lobby.player("bob")
+    code = await lobby.run(alice.create(capacity=4))
+    await lobby.run(alice.start_game("p1"))
+    [listed] = await lobby.room_list()
+    assert (listed["room_code"], listed["status"]) == (code, M.STATUS_ONGOING)
+    await lobby.run(bob.join(listed["room_code"]))
+    assert bob.in_room and bob.status() == M.STATUS_ONGOING and bob.puzzle_id == "p1"
+    assert (await lobby.room_list())[0]["player_count"] == 2
 
 
 def free_port():

@@ -1,0 +1,22 @@
+{
+    "title": "Mini #5",
+    "grid": [
+        "ABOUT",
+        "L#U#E",
+        "ANGLE",
+        "R#H#T",
+        "MATCH"
+    ],
+    "clues": {
+        "across": {
+            "1": "Concerning; on the subject of",
+            "4": "The space between two intersecting lines",
+            "5": "A contest; or something that pairs well"
+        },
+        "down": {
+            "1": "A warning signal",
+            "2": "Should; morally or logically",
+            "3": "The plural of tooth"
+        }
+    }
+}

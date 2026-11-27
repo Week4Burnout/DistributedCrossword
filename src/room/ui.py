@@ -396,6 +396,7 @@ class JoinScreen(Screen):
             else:
                 await room.create(capacity=ROOM_CAPACITY,
                                   public=self.query_one("#public", Checkbox).value)
+                await room.start_game(room.puzzle.id)  # the room is "ongoing" from here
         except (OSError, RoomError) as error:
             if room is not None:
                 await room.node.stop()  # so this address can be tried again
@@ -478,7 +479,7 @@ class LobbyScreen(Screen):
 
     async def start_game(self) -> None:
         try:
-            await self.room.start_game(self.room.puzzle.title)  # one puzzle, so its title is the id
+            await self.room.start_game(self.room.puzzle.id)
         except RoomError as error:
             self.app.notify(f"Couldn't start the game: {error}", severity="error")
             self.query_one("#start", Button).disabled = False
@@ -488,11 +489,15 @@ class GameScreen(Screen):
     def __init__(self, room: Room, log_file: Path) -> None:
         super().__init__()
         self.room = room
+        self.puzzle = room.puzzle  # the puzzle this screen shows; a new game needs a new screen
         self.log_file = log_file
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Static(id="current-clue")
+        with Horizontal(id="top-bar"):
+            yield Static(id="current-clue")
+            yield Button("Check solution", id="check")
+        yield Static(id="result")
         with Horizontal():
             yield CrosswordGrid(self.room.puzzle, self.room.board, self.room.presence)
             with Vertical(id="sidebar"):
@@ -502,13 +507,35 @@ class GameScreen(Screen):
 
     def on_mount(self) -> None:
         self.room.add_listener(self.show_role)
+        self.app.title = self.puzzle.title
         self.show_role()
         grid = self.query_one(CrosswordGrid)
         grid.focus()
         self.show_selection(grid.selected_word)
 
+    def on_unmount(self) -> None:
+        self.room.remove_listener(self.show_role)
+
     def show_role(self) -> None:
-        self.app.sub_title = room_subtitle(self.room, self.log_file)
+        if self.room.puzzle is not self.puzzle or self.room.board is not self.query_one(CrosswordGrid).board:
+            self.app.switch_screen(GameScreen(self.room, self.log_file))  # a new game began
+            return
+        role = "host" if self.room.is_host() else f"host is player {self.room.host_id()}"
+        self.app.sub_title = (f"Room {self.room.room_code}, player {self.room.player_id} ({role}), "
+                              f"status: {self.room.status()}, log: {self.log_file}")
+        if self.room.status() == M.STATUS_COMPLETED:
+            self.query_one("#result", Static).update("Puzzle solved! The game is completed.")
+            self.query_one("#check", Button).label = "Start new game"
+
+    @on(Button.Pressed, "#check")
+    async def check_pressed(self) -> None:
+        if self.room.status() == M.STATUS_COMPLETED:
+            await self.room.new_game()  # show_role() switches to the new game's screen
+            return
+        if await self.room.check_solution():
+            return  # show_role() has announced the completion
+        self.query_one("#result", Static).update("Not correct yet, keep going.")
+        self.query_one(CrosswordGrid).focus()
 
     @on(CrosswordGrid.SelectionChanged)
     def selection_changed(self, message: CrosswordGrid.SelectionChanged) -> None:
@@ -578,7 +605,14 @@ class CrosswordApp(App):
     #status {
         margin-top: 1;
     }
+    #top-bar {
+        height: auto;
+    }
+    #result {
+        margin: 0 2;
+    }
     #current-clue {
+        width: 1fr;
         margin: 1 2 0 2;
         text-style: bold;
     }
