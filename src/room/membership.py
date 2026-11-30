@@ -475,7 +475,6 @@ class Room:
             epoch=self._epoch)
 
     def _msg(self, msg_type, payload, room_code=None, epoch=None):
-        # lamport stays 0 in the envelope for now; cell order uses the grid's own clock.
         return M.make_msg(msg_type, self.player_id, payload,
                           room_code=room_code or self.room_code, epoch=epoch)
 

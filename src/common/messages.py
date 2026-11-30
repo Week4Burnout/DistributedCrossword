@@ -7,8 +7,6 @@ Every message is a JSON object with the same envelope:
         "type":      one of the message types below,
         "from":      sender id (a player_id, "server", or None before the host has
                      given the player an id),
-        "msg_id":    unique id (uuid4 string), used for logging / de-duplication,
-        "lamport":   sender's Lamport clock value when sent,
         "room_code": room the message belongs to (None for messages to/from the server
                      before a room exists),
         "epoch":     room epoch (None when not relevant),
@@ -19,7 +17,6 @@ Each message is sent as one websocket text message (src/common/transport.py).
 """
 
 import json
-import uuid
 
 # --- Client/host <-> server (src/server/room_manager.py) -------------------
 CREATE_ROOM = "CREATE_ROOM"
@@ -110,16 +107,14 @@ PAYLOAD_FIELDS = {
     COORDINATOR:      ["host_id", "address"],
 }
 
-ENVELOPE_FIELDS = ["type", "from", "msg_id", "lamport", "room_code", "epoch", "payload"]
+ENVELOPE_FIELDS = ["type", "from", "room_code", "epoch", "payload"]
 
 
-def make_msg(msg_type, sender, payload=None, room_code=None, epoch=None, lamport=0):
+def make_msg(msg_type, sender, payload=None, room_code=None, epoch=None):
     """Build a message dict with the envelope above."""
     return {
         "type": msg_type,
         "from": sender,
-        "msg_id": str(uuid.uuid4()),
-        "lamport": lamport,
         "room_code": room_code,
         "epoch": epoch,
         "payload": dict(payload or {}),

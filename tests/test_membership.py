@@ -98,15 +98,6 @@ async def test_join_message_sequence():
                          (b, a, M.HELLO), (a, b, M.GRID_SNAPSHOT)]
 
 
-async def test_joiner_gets_the_current_board():
-    c = Cluster()
-    alice, bob = c.player("alice"), c.player("bob")
-    code = await c.run(alice.create())
-    alice.board.write((0, 0), "X")
-    await c.run(bob.join(code))
-    assert letters(bob) == {(0, 0): "X"}
-
-
 async def test_two_players_joining_at_once_both_get_in():
     c = Cluster()
     alice, bob, carol = c.player("alice"), c.player("bob"), c.player("carol")
@@ -238,12 +229,13 @@ async def test_a_listener_can_remove_itself_without_the_next_one_missing_out(roo
 async def test_a_player_joining_mid_game_sees_the_game(room):
     c, alice, bob, carol, code = room
     await c.run(alice.start_game("p1"))
+    alice.board.write((0, 0), "X")
     bob.board.write((1, 1), "Q")
     await c.net.settle()
     dave = c.player("dave")
     await c.run(dave.join(code))
     assert dave.status() == M.STATUS_ONGOING and dave.puzzle_id == "p1"
-    assert letters(dave) == {(1, 1): "Q"}
+    assert letters(dave) == {(0, 0): "X", (1, 1): "Q"}
 
 
 async def test_edits_reach_every_board(room):
