@@ -53,7 +53,18 @@ uv run pytest
 
 ## Logs
 
-Each process logs every message it sends and receives to `logs/<name>.log`.
+Each process logs its important events to `logs/<name>.log` (`<name>` is the player's
+IP address, or `server-<ip>` for the server):
+
+- **Transport** — connections opened and closed (with the reason, e.g. a ping timeout),
+  failed sends, and messages that can't be decoded or have no handler.
+- **Room** — creating, joining and leaving a room, host changes, and every cell change
+  sent or received. A warning is logged if a cursor update claims to come from another player.
+- **Bully election** — who is asked, who answers, who wins, and when an election restarts.
+- **Server** — rooms created, closed, started or completed, player count changes, host
+  changes (with the new epoch), rejected joins, and warnings for ignored updates.
+
+Cursor moves and room-finder requests are not logged.
 
 ## Project layout
 
