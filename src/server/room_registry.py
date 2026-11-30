@@ -59,13 +59,15 @@ class RoomRegistry:
             raise LookupError(REASON_ROOM_FULL)
         return record
 
-    def update(self, room_code, room_key, players, status):
-        """Apply a ROOM_UPDATE from the host. Returns False if the key is wrong.
+    def update(self, room_code, room_key, players, status, epoch):
+        """Apply a ROOM_UPDATE from the host.
 
+        Returns False if the key is wrong or `epoch` is not the room's current epoch,
+        which is how an update from a host that has since been replaced is ignored.
         An empty player list means everyone left, so the room is deleted.
         """
         record = self._authenticate(room_code, room_key)
-        if record is None:
+        if record is None or epoch != record.epoch:
             return False
         record.players = list(players)
         record.status = status

@@ -29,7 +29,7 @@ def test_find_for_join_reports_missing_and_full_rooms():
     assert reg.find_for_join(record.room_code.lower()) is record    # case-insensitive
     with pytest.raises(LookupError, match=M.REASON_ROOM_NOT_FOUND):
         reg.find_for_join("ZZZZZ")
-    reg.update(record.room_code, key, ["alice", "bob"], M.STATUS_WAITING)
+    reg.update(record.room_code, key, ["alice", "bob"], M.STATUS_WAITING, record.epoch)
     with pytest.raises(LookupError, match=M.REASON_ROOM_FULL):
         reg.find_for_join(record.room_code)
     with pytest.raises(LookupError, match=M.REASON_ROOM_FULL):
@@ -40,11 +40,22 @@ def test_find_for_join_reports_missing_and_full_rooms():
 def test_update_needs_the_right_key_and_an_empty_room_is_deleted():
     reg = RoomRegistry()
     record, key = reg.create("alice", HOST, 4)
-    assert not reg.update(record.room_code, "wrong", [], M.STATUS_WAITING)
-    assert reg.update(record.room_code, key, ["alice", "bob"], M.STATUS_ONGOING)
+    assert not reg.update(record.room_code, "wrong", [], M.STATUS_WAITING, record.epoch)
+    assert reg.update(record.room_code, key, ["alice", "bob"], M.STATUS_ONGOING, record.epoch)
     assert (record.players, record.status) == (["alice", "bob"], M.STATUS_ONGOING)
-    assert reg.update(record.room_code, key, [], M.STATUS_ONGOING)
+    assert reg.update(record.room_code, key, [], M.STATUS_ONGOING, record.epoch)
     assert record.room_code not in reg.rooms
+
+
+def test_update_from_a_replaced_host_is_ignored():
+    reg = RoomRegistry()
+    record, key = reg.create("alice", HOST, 4)
+    old_epoch = record.epoch
+    reg.register_host(record.room_code, key, "bob", HOST)
+    assert not reg.update(record.room_code, key, [], M.STATUS_COMPLETED, old_epoch)
+    assert not reg.update(record.room_code, key, [], M.STATUS_COMPLETED, None)
+    assert record.status == M.STATUS_WAITING and record.room_code in reg.rooms
+    assert reg.update(record.room_code, key, ["bob"], M.STATUS_ONGOING, record.epoch)
 
 
 def test_register_host_changes_host_and_bumps_epoch_once():

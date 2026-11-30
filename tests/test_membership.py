@@ -277,6 +277,13 @@ async def test_the_last_player_leaving_deletes_the_room(room):
     assert c.record(code) is None
 
 
+async def test_the_server_ignores_updates_from_a_replaced_host(room):
+    c, alice, bob, carol, code = room
+    c.server.registry.register_host(code, alice.room_key, bob.player_id, list(bob.node.address))
+    await c.run(alice.start_game("p1"))                # alice still believes she is the host
+    assert c.record(code).status == M.STATUS_WAITING
+
+
 async def test_host_leaving_triggers_an_election_and_the_new_host_registers(room):
     c, alice, bob, carol, code = room
 
