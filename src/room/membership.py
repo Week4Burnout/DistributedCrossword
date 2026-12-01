@@ -398,10 +398,7 @@ class Room:
         self.player_id, self._host_id = player_id, host_id
         self._highest_id = max(self._highest_id, player_id)
         self._names[player_id] = self.name
-        self.board = Board(self.puzzle, player_id)
-        self.board.add_local_listener(self._send_change)
-        self.presence = Presence(player_id)
-        self.presence.add_local_listener(self._send_position)
+        self._new_board_and_presence()
         self.in_room, self._joining = True, False
         self._changed()
 
@@ -411,15 +408,19 @@ class Room:
             self.puzzle = self.load_puzzle(puzzle_id)
 
     def _begin(self, puzzle_id, fresh_board=True):
-        """Start playing `puzzle_id` on an empty board and tell the listeners."""
+        """Start playing `puzzle_id`, on an empty board if `fresh_board`, and tell the listeners."""
         self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
         self._use_puzzle(puzzle_id)
         if fresh_board:
-            self.board = Board(self.puzzle, self.player_id)
-            self.board.add_local_listener(self._send_change)
-            self.presence = Presence(self.player_id)
-            self.presence.add_local_listener(self._send_position)
+            self._new_board_and_presence()
         self._changed()
+
+    def _new_board_and_presence(self):
+        """Give this player an empty Board and Presence that broadcast its own changes."""
+        self.board = Board(self.puzzle, self.player_id)
+        self.board.add_local_listener(self._send_change)
+        self.presence = Presence(self.player_id)
+        self.presence.add_local_listener(self._send_position)
 
     def _add_peer(self, player_id, address, name):
         for old_id in [pid for pid, a in self._peers.items() if a == address and pid != player_id]:
