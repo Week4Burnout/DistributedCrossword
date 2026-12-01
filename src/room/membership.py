@@ -23,9 +23,7 @@ before there is a Room.
 
 
 import asyncio
-import inspect
 import logging
-import time
 
 from websockets.exceptions import WebSocketException
 
@@ -172,7 +170,7 @@ class Room:
             raise RoomError("already_started")
         self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
         self._changed()
-        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
+        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id})
         await self._send_room_update()
 
     async def check_solution(self):
@@ -186,7 +184,7 @@ class Room:
         if self._status != M.STATUS_COMPLETED:
             self._status = M.STATUS_COMPLETED
             self._changed()
-            await self._broadcast(M.PUZZLE_COMPLETED, {"result": "solved"})
+            await self._broadcast(M.PUZZLE_COMPLETED, {})
             if self.is_host():
                 await self._send_room_update()
         return True
@@ -205,7 +203,7 @@ class Room:
         else:
             puzzle_id = ids[0] if ids else self.puzzle_id
         self._begin(puzzle_id)
-        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
+        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id})
         if self.is_host():
             await self._send_room_update()
 
@@ -278,9 +276,7 @@ class Room:
         self._changed()
         if peer_id == self._host_id:
             if self.on_host_lost is not None:
-                result = self.on_host_lost()
-                if inspect.isawaitable(result):
-                    await result
+                self.on_host_lost()
         elif self.is_host():
             await self._send_room_update()
 
@@ -479,9 +475,7 @@ class Room:
                           room_code=room_code or self.room_code, epoch=epoch)
 
     async def _send(self, address, msg_type, payload, room_code=None, epoch=None):
-        result = self.node.send(address, self._msg(msg_type, payload, room_code, epoch))
-        if inspect.isawaitable(result):
-            await result
+        await self.node.send(address, self._msg(msg_type, payload, room_code, epoch))
 
     async def _broadcast(self, msg_type, payload, exclude=None):
         for player_id, address in list(self._peers.items()):

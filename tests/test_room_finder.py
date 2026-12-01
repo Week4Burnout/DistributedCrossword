@@ -45,7 +45,7 @@ class Lobby:
             replies.append(msg["payload"]["rooms"])
 
         browser.register_handler(M.ROOM_LIST, on_room_list)
-        browser.send(SERVER, M.make_msg(M.LIST_ROOMS, None))
+        await browser.send(SERVER, M.make_msg(M.LIST_ROOMS, None))
         await self.net.settle()
         return replies[0]
 

@@ -1,7 +1,7 @@
 [project]
 name = "distributedcrossword"
 version = "0.1.0"
-description = "Add your description here"
+description = "Multiplayer live crossword: players share a room and solve the same puzzle together in real time."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

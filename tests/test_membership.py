@@ -151,9 +151,9 @@ async def test_a_new_host_after_an_election_enforces_the_same_capacity():
     await c.run(bob.join(code))
     await c.run(carol.join(code))
 
-    async def bully_stand_in():
+    def bully_stand_in():
         for player in (bob, carol):
-            await player.set_host(carol.player_id)
+            asyncio.ensure_future(player.set_host(carol.player_id))
 
     bob.on_host_lost = carol.on_host_lost = bully_stand_in
     await c.run(alice.leave())
@@ -279,9 +279,9 @@ async def test_the_server_ignores_updates_from_a_replaced_host(room):
 async def test_host_leaving_triggers_an_election_and_the_new_host_registers(room):
     c, alice, bob, carol, code = room
 
-    async def bully_stand_in():                        # what Person C's bully will do
+    def bully_stand_in():
         for player in (bob, carol):
-            await player.set_host(carol.player_id)
+            asyncio.ensure_future(player.set_host(carol.player_id))
 
     bob.on_host_lost = carol.on_host_lost = bully_stand_in
     await c.run(alice.leave())

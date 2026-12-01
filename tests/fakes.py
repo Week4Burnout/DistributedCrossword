@@ -40,7 +40,7 @@ class FakeNode:
     def add_disconnect_listener(self, listener):
         self.disconnect_listeners.append(listener)
 
-    def send(self, to, msg):
+    async def send(self, to, msg):
         self.network.enqueue(self.address, addr(to), msg)
 
 

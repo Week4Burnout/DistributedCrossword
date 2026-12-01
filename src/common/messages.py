@@ -56,7 +56,6 @@ COORDINATOR = "COORDINATOR"
 STATUS_WAITING = "waiting"
 STATUS_ONGOING = "ongoing"
 STATUS_COMPLETED = "completed"
-STATUS_IDLE = "idle"
 
 # Reasons sent in JOIN_REJECT (TIMEOUT is local only: raised when nobody answers)
 REASON_ROOM_NOT_FOUND = "room_not_found"
@@ -90,8 +89,8 @@ PAYLOAD_FIELDS = {
     PEER_JOINED:      ["player_id", "address", "name"],
     HELLO:            ["address", "name"],
     LEAVE_ROOM:       [],
-    START_GAME:       ["puzzle_id", "start_time"],
-    PUZZLE_COMPLETED: ["result"],
+    START_GAME:       ["puzzle_id"],
+    PUZZLE_COMPLETED: [],
 
     # consistency: last-writer-wins per cell, ordered by (lamport, player_id)
     #   letter "" means the cell was cleared
