@@ -6,7 +6,7 @@ Pure Python, no dependencies.
     python3 generate_overview.py
 
 Edit the CONFIG section below to change the figure (number of server nodes,
-which one is the Raft leader, rooms and their players, labels), then run the
+rooms and their players, labels), then run the
 script again. Positions and arrows are computed automatically.
 """
 
@@ -14,16 +14,15 @@ script again. Positions and arrows are computed automatically.
 
 OUTPUT_FILE = "architecture_overview.svg"
 
-# Server nodes in the Raft cluster, left to right.
-# role: "leader" or "follower"
+# Server nodes, left to right.
 SERVERS = [
-    {"name": "Server node 1", "role": "follower"},
-    {"name": "Server node 2", "role": "leader"},
-    {"name": "Server node 3", "role": "follower"},
+    {"name": "Server node 1"},
+    {"name": "Server node 2"},
+    {"name": "Server node 3"},
 ]
 
-# Lines shown under the Raft role in every server box.
-SERVER_DETAILS = ["Room manager", "Room table copy"]
+# Lines shown under the name in every server box.
+SERVER_DETAILS = ["Room manager"]
 
 # Rooms, left to right.
 # players: number of players including the host (2-6)
@@ -42,12 +41,11 @@ LOAD_BALANCER_LABEL = "Load balancer"
 # Text next to the arrow from the load balancer to the server layer.
 # Use "" for no text.
 LOAD_BALANCER_ARROW_LABEL = ""
-SERVER_LAYER_TITLE = "Server layer (Raft cluster)"
+SERVER_LAYER_TITLE = "Server layer"
 
 LEGEND = [
     ("host", "Room host (elected with Bully)"),
     ("heartbeat", "Heartbeats from host to its room manager"),
-    ("raft", "Raft log replication from leader to followers"),
 ]
 
 # =============================================================== STYLE
@@ -67,7 +65,7 @@ COLORS = {
 }
 
 MARGIN = 40            # outer margin of the canvas
-SERVER_W, SERVER_H = 160, 110
+SERVER_W, SERVER_H = 160, 70
 SERVER_GAP = 30
 ROOM_W, ROOM_H = 290, 190
 ROOM_GAP = 20
@@ -76,8 +74,8 @@ PLAYER_R = 20          # radius of a player circle
 # Vertical layout (y coordinates)
 TOP_Y = 40             # clients and load balancer
 SERVER_LAYER_Y = 120   # top of the server layer container
-SERVER_BOX_Y = 190     # top of the server boxes
-SERVER_LAYER_H = 200
+SERVER_BOX_Y = 165     # top of the server boxes
+SERVER_LAYER_H = 140
 ROOMS_Y = SERVER_LAYER_Y + SERVER_LAYER_H + 60
 LEGEND_Y = ROOMS_Y + ROOM_H + 25
 LEGEND_STEP = 20
@@ -163,8 +161,6 @@ def player_positions(room_x, n):
 
 
 def validate():
-    leaders = [s for s in SERVERS if s["role"] == "leader"]
-    assert len(leaders) == 1, "Exactly one server must have role 'leader'."
     for room in ROOMS:
         assert 2 <= room["players"] <= 6, f"{room['name']}: players must be 2-6."
         assert 0 <= room["manager"] < len(SERVERS), f"{room['name']}: manager index out of range."
@@ -186,8 +182,7 @@ def build():
         f'viewBox="0 0 {width} {height}" font-family="{FONT}">')
     add("<title>System architecture overview</title>")
     add("<defs>" + marker_def("arr-gray", COLORS["gray_stroke"])
-        + marker_def("arr-coral", COLORS["heartbeat"])
-        + marker_def("arr-purple", COLORS["purple_stroke"]) + "</defs>")
+        + marker_def("arr-coral", COLORS["heartbeat"]) + "</defs>")
     add(f'<rect x="0" y="0" width="{width}" height="{height}" fill="#FFFFFF"/>')
 
     # ---- Clients and load balancer
@@ -214,26 +209,12 @@ def build():
 
     server_xs = row_positions(len(SERVERS), SERVER_W, SERVER_GAP, width)
     server_centers = [x + SERVER_W / 2 for x in server_xs]
-    leader_i = next(i for i, s in enumerate(SERVERS) if s["role"] == "leader")
-
-    # Raft replication arcs (drawn before the boxes)
-    lx = server_centers[leader_i]
-    for i, fx in enumerate(server_centers):
-        if i == leader_i:
-            continue
-        rank = abs(i - leader_i)
-        lift = 40 + 14 * (rank - 1)
-        start_x = lx + (12 if fx > lx else -12)
-        d = (f"M {start_x:.1f} {SERVER_BOX_Y - 2} "
-             f"Q {(start_x + fx) / 2:.1f} {SERVER_BOX_Y - 2 * lift} {fx:.1f} {SERVER_BOX_Y - 4}")
-        path(d, COLORS["purple_stroke"], marker="arr-purple")
 
     for x, server in zip(server_xs, SERVERS):
         rect(x, SERVER_BOX_Y, SERVER_W, SERVER_H, COLORS["box_fill"], COLORS["box_stroke"])
         cx = x + SERVER_W / 2
-        role = "Raft leader" if server["role"] == "leader" else "Raft follower"
         text(cx, SERVER_BOX_Y + 22, server["name"], 14, 500, color=COLORS["text"])
-        for j, detail in enumerate([role] + SERVER_DETAILS):
+        for j, detail in enumerate(SERVER_DETAILS):
             text(cx, SERVER_BOX_Y + 46 + 20 * j, detail)
 
     # ---- Rooms
@@ -284,8 +265,6 @@ def build():
             circle(MARGIN + 12, y, 7, COLORS["coral_fill"], COLORS["coral_stroke"])
         elif kind == "heartbeat":
             line(MARGIN, y, MARGIN + 24, y, COLORS["heartbeat"])
-        elif kind == "raft":
-            line(MARGIN, y, MARGIN + 24, y, COLORS["purple_stroke"])
         text(MARGIN + 34, y, label, anchor="start")
 
     add("</svg>")
