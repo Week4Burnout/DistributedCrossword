@@ -229,7 +229,7 @@ class Room:
         """{player_id: name} of everyone in the room, including me, by id."""
         if not self.in_room:
             return {}
-        return {pid: self._names.get(pid, "") for pid in sorted([self.player_id, *self._peers])}
+        return {pid: self._names.get(pid, "") for pid in self._player_ids()}
 
     def host_id(self):
         return self._host_id
@@ -434,6 +434,10 @@ class Room:
         self._highest_id = max(self._highest_id, player_id)
         self._changed()
 
+    def _player_ids(self):
+        """Ids of everyone in the room, including this player, in ascending order."""
+        return sorted([self.player_id, *self._peers])
+
     def _send_change(self, change):
         log.info("[%s] sent %s", self.player_id, _describe(change))
         self._spawn(self._broadcast(M.CELL_UPDATE, change_to_payload(change)))
@@ -468,7 +472,7 @@ class Room:
 
     async def _send_room_update(self, players=None):
         if players is None:
-            players = sorted([self.player_id, *self._peers])
+            players = self._player_ids()
         await self._send(self.server_address, M.ROOM_UPDATE, {
             "players": players, "status": self._status, "room_key_proof": self.room_key},
             epoch=self._epoch)
