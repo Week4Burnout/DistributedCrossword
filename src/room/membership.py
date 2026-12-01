@@ -190,12 +190,13 @@ class Room:
         return True
 
     async def new_game(self):
-        """After a completed game, any player: move everyone on to the next puzzle.
+        """Host only, after a completed game: move everyone on to the next puzzle.
 
-        The next puzzle is the one after the current one in id order, so players who
-        press the button at the same moment all pick the same puzzle.
+        The next puzzle is the one after the current one in id order.
         """
-        if not self.in_room or self._status != M.STATUS_COMPLETED:
+        if not self.is_host():
+            raise RoomError("not_host")
+        if self._status != M.STATUS_COMPLETED:
             raise RoomError("not_completed")
         ids = sorted(self.puzzle_ids())
         if self.puzzle_id in ids:
@@ -204,8 +205,7 @@ class Room:
             puzzle_id = ids[0] if ids else self.puzzle_id
         self._begin(puzzle_id)
         await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id})
-        if self.is_host():
-            await self._send_room_update()
+        await self._send_room_update()
 
     async def leave(self):
         """Broadcast LEAVE_ROOM (and update the server if host)."""
@@ -355,13 +355,15 @@ class Room:
     async def _on_start_game(self, msg, reply):
         if not self.in_room:
             return
+        if msg["from"] != self._host_id:
+            log.warning("[%s] ignored START_GAME from %s, who is not the host",
+                        self.player_id, msg["from"])
+            return
         puzzle_id = msg["payload"]["puzzle_id"]
         if self._status == M.STATUS_ONGOING and puzzle_id == self.puzzle_id:
-            return                                   # a repeat, or the same new game twice
+            return                                   # a repeat
         was_completed = self._status == M.STATUS_COMPLETED
         self._begin(puzzle_id, fresh_board=was_completed)
-        if was_completed and self.is_host():
-            await self._send_room_update()           # only the host may update the server
 
     async def _on_puzzle_completed(self, msg, reply):
         if self.in_room and self._status != M.STATUS_COMPLETED:

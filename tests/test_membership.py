@@ -203,6 +203,13 @@ async def test_start_game_reaches_everyone_and_the_server(room):
     assert bob.puzzle_id == "p1" and c.record(code).status == M.STATUS_ONGOING
 
 
+async def test_start_game_from_a_player_who_is_not_the_host_is_ignored(room):
+    c, alice, bob, carol, code = room
+    msg = M.make_msg(M.START_GAME, bob.player_id, {"puzzle_id": "p1"}, room_code=code)
+    await c.run(bob.node.send(carol.node.address, msg))
+    assert carol.status() == M.STATUS_WAITING and carol.puzzle_id is None
+
+
 async def test_start_game_tells_everyones_listeners(room):
     c, alice, bob, carol, code = room
     seen = {room.name: [] for room in (alice, bob)}
@@ -320,13 +327,15 @@ async def test_new_game_after_completion_moves_everyone_to_the_next_puzzle(room)
         r.puzzle_ids = lambda: ["p1", "p2"]
         r.load_puzzle = lambda pid: PUZZLE
     await c.run(alice.start_game("p1"))
-    with pytest.raises(RoomError):
-        await bob.new_game()                           # the game isn't completed yet
+    with pytest.raises(RoomError, match="not_completed"):
+        await alice.new_game()
     for r in (alice, bob, carol):
         r._status = M.STATUS_COMPLETED
+    with pytest.raises(RoomError, match="not_host"):
+        await bob.new_game()
     bob.board.write((0, 0), "H")
     await c.net.settle()
-    await c.run(bob.new_game())
+    await c.run(alice.new_game())
     assert alice.puzzle_id == bob.puzzle_id == carol.puzzle_id == "p2"
     assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
     assert letters(alice) == letters(bob) == letters(carol) == {}

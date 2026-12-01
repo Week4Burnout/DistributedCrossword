@@ -523,13 +523,25 @@ class GameScreen(Screen):
         self.app.sub_title = (f"Room {self.room.room_code}, player {self.room.player_id} ({role}), "
                               f"status: {self.room.status()}, log: {self.log_file}")
         if self.room.status() == M.STATUS_COMPLETED:
-            self.query_one("#result", Static).update("Puzzle solved! The game is completed.")
-            self.query_one("#check", Button).label = "Start new game"
+            is_host = self.room.is_host()
+            if is_host:
+                note = "Puzzle solved! Start a new game when everyone is ready."
+            else:
+                host_id = self.room.host_id()
+                host = self.room.names().get(host_id) or f"player {host_id}"
+                note = f"Puzzle solved! Waiting for {host} to start a new game..."
+            self.query_one("#result", Static).update(note)
+            button = self.query_one("#check", Button)
+            button.label = "Start new game"
+            button.display = is_host
 
     @on(Button.Pressed, "#check")
     async def check_pressed(self) -> None:
         if self.room.status() == M.STATUS_COMPLETED:
-            await self.room.new_game()  # show_role() switches to the new game's screen
+            try:
+                await self.room.new_game()  # show_role() switches to the new game's screen
+            except RoomError as error:
+                self.app.notify(f"Couldn't start a new game: {error}", severity="error")
             return
         if await self.room.check_solution():
             return  # show_role() has announced the completion
