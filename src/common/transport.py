@@ -201,6 +201,7 @@ class Transport:
             log.exception("handling %s from %s failed", msg["type"], show(address))
 
     def _spawn(self, coroutine) -> None:
+        """Run `coroutine` in the background. The task is kept in `_tasks` until it finishes."""
         task = asyncio.get_running_loop().create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

@@ -14,8 +14,8 @@ def test_encode_decode_roundtrip_is_one_json_line():
 
 def test_make_msg_fills_the_whole_envelope():
     msg = M.make_msg(M.LEAVE_ROOM, "alice")
+    assert set(msg) == {"type", "from", "room_code", "epoch", "payload"}
     assert set(msg) == set(M.ENVELOPE_FIELDS)
-    assert msg["msg_id"] != M.make_msg(M.LEAVE_ROOM, "alice")["msg_id"]
 
 
 @pytest.mark.parametrize("line", [b"not json\n", b'{"type": "HELLO"}\n'])

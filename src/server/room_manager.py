@@ -59,8 +59,10 @@ class RoomManager:
         before = self.registry.rooms.get(code)
         old_status = before.status if before else None
         old_count = len(before.players) if before else 0
-        if not self.registry.update(code, p["room_key_proof"], p["players"], p["status"]):
-            log.warning("ROOM_UPDATE for %s ignored: unknown room or wrong key", code)
+        if not self.registry.update(code, p["room_key_proof"], p["players"], p["status"],
+                                    msg["epoch"]):
+            log.warning("ROOM_UPDATE for %s ignored: unknown room, wrong key or stale epoch "
+                        "(got %s, current %s)", code, msg["epoch"], before.epoch if before else None)
             return
         after = self.registry.rooms.get(code)  # None if everyone left and the room was deleted
         if after is None:

@@ -98,15 +98,6 @@ async def test_join_message_sequence():
                          (b, a, M.HELLO), (a, b, M.GRID_SNAPSHOT)]
 
 
-async def test_joiner_gets_the_current_board():
-    c = Cluster()
-    alice, bob = c.player("alice"), c.player("bob")
-    code = await c.run(alice.create())
-    alice.board.write((0, 0), "X")
-    await c.run(bob.join(code))
-    assert letters(bob) == {(0, 0): "X"}
-
-
 async def test_two_players_joining_at_once_both_get_in():
     c = Cluster()
     alice, bob, carol = c.player("alice"), c.player("bob"), c.player("carol")
@@ -160,9 +151,9 @@ async def test_a_new_host_after_an_election_enforces_the_same_capacity():
     await c.run(bob.join(code))
     await c.run(carol.join(code))
 
-    async def bully_stand_in():
+    def bully_stand_in():
         for player in (bob, carol):
-            await player.set_host(carol.player_id)
+            asyncio.ensure_future(player.set_host(carol.player_id))
 
     bob.on_host_lost = carol.on_host_lost = bully_stand_in
     await c.run(alice.leave())
@@ -212,6 +203,13 @@ async def test_start_game_reaches_everyone_and_the_server(room):
     assert bob.puzzle_id == "p1" and c.record(code).status == M.STATUS_ONGOING
 
 
+async def test_start_game_from_a_player_who_is_not_the_host_is_ignored(room):
+    c, alice, bob, carol, code = room
+    msg = M.make_msg(M.START_GAME, bob.player_id, {"puzzle_id": "p1"}, room_code=code)
+    await c.run(bob.node.send(carol.node.address, msg))
+    assert carol.status() == M.STATUS_WAITING and carol.puzzle_id is None
+
+
 async def test_start_game_tells_everyones_listeners(room):
     c, alice, bob, carol, code = room
     seen = {room.name: [] for room in (alice, bob)}
@@ -238,12 +236,13 @@ async def test_a_listener_can_remove_itself_without_the_next_one_missing_out(roo
 async def test_a_player_joining_mid_game_sees_the_game(room):
     c, alice, bob, carol, code = room
     await c.run(alice.start_game("p1"))
+    alice.board.write((0, 0), "X")
     bob.board.write((1, 1), "Q")
     await c.net.settle()
     dave = c.player("dave")
     await c.run(dave.join(code))
     assert dave.status() == M.STATUS_ONGOING and dave.puzzle_id == "p1"
-    assert letters(dave) == {(1, 1): "Q"}
+    assert letters(dave) == {(0, 0): "X", (1, 1): "Q"}
 
 
 async def test_edits_reach_every_board(room):
@@ -277,12 +276,19 @@ async def test_the_last_player_leaving_deletes_the_room(room):
     assert c.record(code) is None
 
 
+async def test_the_server_ignores_updates_from_a_replaced_host(room):
+    c, alice, bob, carol, code = room
+    c.server.registry.register_host(code, alice.room_key, bob.player_id, list(bob.node.address))
+    await c.run(alice.start_game("p1"))                # alice still believes she is the host
+    assert c.record(code).status == M.STATUS_WAITING
+
+
 async def test_host_leaving_triggers_an_election_and_the_new_host_registers(room):
     c, alice, bob, carol, code = room
 
-    async def bully_stand_in():                        # what Person C's bully will do
+    def bully_stand_in():
         for player in (bob, carol):
-            await player.set_host(carol.player_id)
+            asyncio.ensure_future(player.set_host(carol.player_id))
 
     bob.on_host_lost = carol.on_host_lost = bully_stand_in
     await c.run(alice.leave())
@@ -321,13 +327,15 @@ async def test_new_game_after_completion_moves_everyone_to_the_next_puzzle(room)
         r.puzzle_ids = lambda: ["p1", "p2"]
         r.load_puzzle = lambda pid: PUZZLE
     await c.run(alice.start_game("p1"))
-    with pytest.raises(RoomError):
-        await bob.new_game()                           # the game isn't completed yet
+    with pytest.raises(RoomError, match="not_completed"):
+        await alice.new_game()
     for r in (alice, bob, carol):
         r._status = M.STATUS_COMPLETED
+    with pytest.raises(RoomError, match="not_host"):
+        await bob.new_game()
     bob.board.write((0, 0), "H")
     await c.net.settle()
-    await c.run(bob.new_game())
+    await c.run(alice.new_game())
     assert alice.puzzle_id == bob.puzzle_id == carol.puzzle_id == "p2"
     assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
     assert letters(alice) == letters(bob) == letters(carol) == {}

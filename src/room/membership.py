@@ -23,9 +23,7 @@ before there is a Room.
 
 
 import asyncio
-import inspect
 import logging
-import time
 
 from websockets.exceptions import WebSocketException
 
@@ -172,7 +170,7 @@ class Room:
             raise RoomError("already_started")
         self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
         self._changed()
-        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
+        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id})
         await self._send_room_update()
 
     async def check_solution(self):
@@ -186,18 +184,19 @@ class Room:
         if self._status != M.STATUS_COMPLETED:
             self._status = M.STATUS_COMPLETED
             self._changed()
-            await self._broadcast(M.PUZZLE_COMPLETED, {"result": "solved"})
+            await self._broadcast(M.PUZZLE_COMPLETED, {})
             if self.is_host():
                 await self._send_room_update()
         return True
 
     async def new_game(self):
-        """After a completed game, any player: move everyone on to the next puzzle.
+        """Host only, after a completed game: move everyone on to the next puzzle.
 
-        The next puzzle is the one after the current one in id order, so players who
-        press the button at the same moment all pick the same puzzle.
+        The next puzzle is the one after the current one in id order.
         """
-        if not self.in_room or self._status != M.STATUS_COMPLETED:
+        if not self.is_host():
+            raise RoomError("not_host")
+        if self._status != M.STATUS_COMPLETED:
             raise RoomError("not_completed")
         ids = sorted(self.puzzle_ids())
         if self.puzzle_id in ids:
@@ -205,9 +204,8 @@ class Room:
         else:
             puzzle_id = ids[0] if ids else self.puzzle_id
         self._begin(puzzle_id)
-        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id, "start_time": time.time()})
-        if self.is_host():
-            await self._send_room_update()
+        await self._broadcast(M.START_GAME, {"puzzle_id": puzzle_id})
+        await self._send_room_update()
 
     async def leave(self):
         """Broadcast LEAVE_ROOM (and update the server if host)."""
@@ -231,7 +229,7 @@ class Room:
         """{player_id: name} of everyone in the room, including me, by id."""
         if not self.in_room:
             return {}
-        return {pid: self._names.get(pid, "") for pid in sorted([self.player_id, *self._peers])}
+        return {pid: self._names.get(pid, "") for pid in self._player_ids()}
 
     def host_id(self):
         return self._host_id
@@ -278,9 +276,7 @@ class Room:
         self._changed()
         if peer_id == self._host_id:
             if self.on_host_lost is not None:
-                result = self.on_host_lost()
-                if inspect.isawaitable(result):
-                    await result
+                self.on_host_lost()
         elif self.is_host():
             await self._send_room_update()
 
@@ -359,13 +355,15 @@ class Room:
     async def _on_start_game(self, msg, reply):
         if not self.in_room:
             return
+        if msg["from"] != self._host_id:
+            log.warning("[%s] ignored START_GAME from %s, who is not the host",
+                        self.player_id, msg["from"])
+            return
         puzzle_id = msg["payload"]["puzzle_id"]
         if self._status == M.STATUS_ONGOING and puzzle_id == self.puzzle_id:
-            return                                   # a repeat, or the same new game twice
+            return                                   # a repeat
         was_completed = self._status == M.STATUS_COMPLETED
         self._begin(puzzle_id, fresh_board=was_completed)
-        if was_completed and self.is_host():
-            await self._send_room_update()           # only the host may update the server
 
     async def _on_puzzle_completed(self, msg, reply):
         if self.in_room and self._status != M.STATUS_COMPLETED:
@@ -402,10 +400,7 @@ class Room:
         self.player_id, self._host_id = player_id, host_id
         self._highest_id = max(self._highest_id, player_id)
         self._names[player_id] = self.name
-        self.board = Board(self.puzzle, player_id)
-        self.board.add_local_listener(self._send_change)
-        self.presence = Presence(player_id)
-        self.presence.add_local_listener(self._send_position)
+        self._new_board_and_presence()
         self.in_room, self._joining = True, False
         self._changed()
 
@@ -415,15 +410,19 @@ class Room:
             self.puzzle = self.load_puzzle(puzzle_id)
 
     def _begin(self, puzzle_id, fresh_board=True):
-        """Start playing `puzzle_id` on an empty board and tell the listeners."""
+        """Start playing `puzzle_id`, on an empty board if `fresh_board`, and tell the listeners."""
         self._status, self.puzzle_id = M.STATUS_ONGOING, puzzle_id
         self._use_puzzle(puzzle_id)
         if fresh_board:
-            self.board = Board(self.puzzle, self.player_id)
-            self.board.add_local_listener(self._send_change)
-            self.presence = Presence(self.player_id)
-            self.presence.add_local_listener(self._send_position)
+            self._new_board_and_presence()
         self._changed()
+
+    def _new_board_and_presence(self):
+        """Give this player an empty Board and Presence that broadcast its own changes."""
+        self.board = Board(self.puzzle, self.player_id)
+        self.board.add_local_listener(self._send_change)
+        self.presence = Presence(self.player_id)
+        self.presence.add_local_listener(self._send_position)
 
     def _add_peer(self, player_id, address, name):
         for old_id in [pid for pid, a in self._peers.items() if a == address and pid != player_id]:
@@ -434,6 +433,10 @@ class Room:
         self._names[player_id] = name
         self._highest_id = max(self._highest_id, player_id)
         self._changed()
+
+    def _player_ids(self):
+        """Ids of everyone in the room, including this player, in ascending order."""
+        return sorted([self.player_id, *self._peers])
 
     def _send_change(self, change):
         log.info("[%s] sent %s", self.player_id, _describe(change))
@@ -469,20 +472,17 @@ class Room:
 
     async def _send_room_update(self, players=None):
         if players is None:
-            players = sorted([self.player_id, *self._peers])
+            players = self._player_ids()
         await self._send(self.server_address, M.ROOM_UPDATE, {
             "players": players, "status": self._status, "room_key_proof": self.room_key},
             epoch=self._epoch)
 
     def _msg(self, msg_type, payload, room_code=None, epoch=None):
-        # lamport stays 0 in the envelope for now; cell order uses the grid's own clock.
         return M.make_msg(msg_type, self.player_id, payload,
                           room_code=room_code or self.room_code, epoch=epoch)
 
     async def _send(self, address, msg_type, payload, room_code=None, epoch=None):
-        result = self.node.send(address, self._msg(msg_type, payload, room_code, epoch))
-        if inspect.isawaitable(result):
-            await result
+        await self.node.send(address, self._msg(msg_type, payload, room_code, epoch))
 
     async def _broadcast(self, msg_type, payload, exclude=None):
         for player_id, address in list(self._peers.items()):
@@ -490,6 +490,7 @@ class Room:
                 await self._send(address, msg_type, payload)
 
     def _spawn(self, coroutine):
+        """Run `coroutine` in the background. The task is kept in `_tasks` until it finishes."""
         task = asyncio.get_running_loop().create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
