@@ -2,8 +2,6 @@
 
 This document describes the architecture of **DistributedCrossword**, a multiplayer live crossword game built for the Distributed Systems course project (University of Helsinki, 2026).
 
-> **Status:** design phase. Points that are not decided yet are listed in [section 7](#8-open-questions).
-
 ## Contents
 
 1. [Overview](#1-overview)
@@ -18,7 +16,7 @@ This document describes the architecture of **DistributedCrossword**, a multipla
 
 The system has two layers:
 
-- **Server layer**: a cluster of server nodes that creates rooms, assigns them to room managers and keeps a replicated record of every room. The nodes keep this record consistent with the **Raft** consensus algorithm. The server layer never stores game state.
+- **Server layer**: a set of **independent room managers**. Room codes are mapped onto a **consistent-hashing ring**, and the ring decides which manager owns a room. Managers do not replicate state or run a consensus protocol: each one keeps only the rooms it owns. If a manager fails, the hosts of its rooms re-register with the next manager on the ring. The server layer never stores game state.
 - **Room layer**: the players in a room form a **peer-to-peer mesh**. The game state lives only on the clients and is kept conflict-free with a **CRDT**. Each room has one **host**, elected with the **Bully** algorithm, which reports the room's status to its room manager.
 
 ![Architecture overview](architecture_overview.svg)
@@ -29,25 +27,32 @@ The system has two layers:
 |---|---|
 | Room | A place where a group of players solves one crossword together. |
 | Node | A player (room layer) or a server (server layer). |
-| Server node | A server in the Raft cluster. Every server node is also a room manager. |
-| Room manager | The server node responsible for a room: it talks to the room's host and proposes changes to the room's entry in the Raft log. |
+| Server node | A server in the server layer. Every server node is a room manager. |
+| Room manager | A server node that manages a set of rooms: it creates them, talks to their hosts and keeps their entries in its own room table. |
+| Hash ring | The consistent-hashing ring. Each room manager is placed on it at several positions (virtual nodes); a room code is hashed onto the same ring. |
+| Owner | The room manager responsible for a room: the first manager clockwise from `hash(room code)` on the ring. |
+| Successor | The next manager clockwise on the ring. It takes over a room when the room's owner fails. |
+| Ring view | The list of live room managers that a node uses to compute owners. |
 | Host | The player in a room that communicates with the room manager. Initially the room's creator; afterwards elected with Bully. |
 | Room code | Public code that players share to join a room. |
 | Room key | Private secret issued when a room is created; proves that a message belongs to the room. Only its hash is stored on the servers. |
-| Epoch | Counter incremented every time a room's manager changes, so messages from an outdated manager can be ignored. |
+| Epoch | Counter incremented every time a room is registered with a new manager, so messages from an outdated manager can be ignored. |
 
 ## 3. Server layer
 
 ### 3.1 Components
 
 - **Load balancer** (design only, not in the prototype): forwards client requests to server nodes. *Create room* requests go to the room manager with the fewest rooms.
-- **Server nodes**: each node has two roles.
-  - **Raft role** (leader or follower): the leader maintains a single replicated log for the whole cluster; every node stores a copy.
-  - **Room manager role**: every node, leader or follower, manages its own set of rooms. It communicates with the hosts of those rooms and proposes changes to the log when a room's state changes. Proposals go through the Raft leader; once an entry is committed, every node applies it to its local **room table**.
+- **Room managers**: independent server nodes with identical roles; there is no leader. Each manager:
+  - owns the rooms whose codes hash to its part of the ring, and keeps them in its local **room table**;
+  - communicates with the hosts of those rooms over host-initiated connections;
+  - can tell any client which manager owns a room code, by looking it up on its ring view.
+- **Load balancing** comes from the hash ring itself: virtual nodes spread room codes evenly over the managers, and adding a manager moves only the rooms in its new part of the ring.
+- How managers learn which other managers are alive (the ring view) is an open question, see [section 7](#7-open-questions).
 
 ### 3.2 Room table
 
-The room table is the replicated state of the server layer. It changes only through committed Raft log entries.
+The room table is **partitioned, not replicated**: each room manager stores only the entries of the rooms it owns, in memory. The entries are soft state: the room's host is the source of truth and re-sends what the manager needs when it registers (see 3.3).
 
 | Field | Purpose |
 |---|---|
@@ -64,9 +69,9 @@ High-frequency data, such as the live player count, is **not** written to the lo
 
 ### 3.3 Failure handling
 
-- **Server node failure:** the Raft leader detects a missing follower through heartbeat timeouts, assigns the node's rooms to other room managers (incrementing each room's epoch), and commits the change to the log.
-- **Raft leader failure:** the followers elect a new leader, which then reassigns the dead node's rooms. Room managers keep working during the election, because heartbeats and joins do not require a leader.
-- **Host loses its room manager:** the host's heartbeats fail, so it connects to another server node, asks for the address of its new room manager, and opens a connection to it. The server never connects to the host.
+- **Room manager failure:** the failed manager's rooms move to its successor on the ring. No other manager has to act: the hosts drive the failover.
+- **Host loses its room manager:** the host's heartbeats fail, so it asks another room manager which manager now owns its room (the successor), opens a connection to it and sends `REGISTER_HOST` with the room key, status and player count. The new owner accepts the registration and increments the epoch. The server never connects to the host.
+- **Manager joins the ring:** the rooms in its new part of the ring change owner. How they move to it is an open question (section 7).
 - **Host stops sending heartbeats:** the room manager marks the room *idle*. After a fixed period, the idle room is removed from the room table.
 
 ## 4. Room layer
@@ -89,15 +94,12 @@ Connections between hosts and room managers are **host-initiated**: the host alw
 sequenceDiagram
     participant C as Creator
     participant LB as Load balancer
-    participant RM as Room manager
-    participant RL as Raft leader
+    participant RM as Room manager (owner)
 
     C->>LB: CreateRoom(capacity, public)
-    LB->>RM: Forward (manager with fewest rooms)
-    RM->>RM: Make room code + key, hash key
-    RM->>RL: Propose entry
-    RL->>RL: Room code unique? Commit
-    RL-->>RM: Committed
+    LB->>RM: Forward
+    RM->>RM: Make room code (owned by this manager) + key, hash key
+    RM->>RM: Add entry to local room table
     RM-->>LB: Reply
     LB-->>C: Room code, room key, manager address
     rect rgba(216, 90, 48, 0.15)
@@ -137,21 +139,20 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant OM as Old manager (node 1)
-    participant RL as Raft leader
-    participant NM as New manager (node 3)
+    participant OM as Old owner (node 1)
+    participant SN as Any room manager
+    participant NM as Successor (node 2)
     participant H as Host
 
     Note over OM: Crashes
     H-xOM: Heartbeat fails
-    RL->>RL: Detects heartbeat timeout
-    RL->>NM: Reassign room, epoch + 1 (committed via Raft log)
     rect rgba(216, 90, 48, 0.15)
-        H->>RL: Who manages my room? (any server node can answer)
-        RL-->>H: Node 3, epoch 2
-        H->>NM: Connect + heartbeat (room key)
+        H->>SN: Who owns my room? (hash of room code on the ring)
+        SN-->>H: Node 2
+        H->>NM: Connect + REGISTER_HOST (room key, status, players)
     end
-    NM->>NM: Verify room key hash
+    NM->>NM: Verify room key, add entry, epoch + 1
+    NM-->>H: REGISTER_HOST_OK (epoch)
 ```
 
 
@@ -159,9 +160,9 @@ sequenceDiagram
 
 | Component | Prototype |
 |---|---|
-| Single room manager (one server, no Raft), room table, host heartbeats | Implemented |
-| Raft cluster (3 server nodes on separate machines) | Design only |
-| Room manager failover | Design only |
+| Single room manager (one server), room table, host heartbeats | Implemented |
+| Several independent room managers on a consistent-hashing ring | Design only |
+| Room manager failover (host re-registers with the successor) | Design only |
 | P2P room with CRDT and Bully host election | Implemented |
 | Load balancer and multiple load balancers | Design only |
 | Groups for very large rooms | Design only |
@@ -170,3 +171,10 @@ sequenceDiagram
 ## 7. Open questions
 
 - **Load balancer redundancy:** how to run several load balancers without a single point of failure: DNS round robin, geo DNS, or active/passive failover?
+- **Ring membership:** how do the room managers (and clients) learn which managers are alive? Options: a static list of managers with heartbeats between them; gossip; or health checks by the load balancer, which hands out the ring view.
+- **Unique room codes:** without a shared log, how is a new code guaranteed unique? Options: the manager keeps generating random codes until one hashes into its own part of the ring (checked locally); or the manager id is encoded in the code (simpler, but ties the room to that manager).
+- **Replication to successors:** do managers copy their room entries to the next k managers on the ring? Without it, failover relies only on the host re-registering, and a room is lost if its host and manager fail together. With it, failover is faster but replication logic comes back.
+- **Moving rooms when a manager joins:** do the affected hosts re-register with the new owner (the old owner redirects them), or does the old owner hand the entries over directly?
+- **Disagreeing ring views:** if two managers both believe they own a room, which one wins? E.g. a ring version number and the room epoch, with the lower one rejected.
+- **Public room list (`LIST_ROOMS`):** the list is now spread over all managers. Ask every manager and merge the answers, or keep a separate directory?
+- **Consensus requirement:** with Raft removed, where does the system reach agreement? Explain in the report why strong consensus is not needed (the host is the source of truth, the CRDT converges without it), or how Bully election plays that role.
