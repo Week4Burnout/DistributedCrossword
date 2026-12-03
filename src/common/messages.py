@@ -90,7 +90,7 @@ PAYLOAD_FIELDS = {
     HELLO:            ["address", "name"],
     LEAVE_ROOM:       [],
     START_GAME:       ["puzzle_id"],
-    PUZZLE_COMPLETED: [],
+    PUZZLE_COMPLETED: ["puzzle_id"],
 
     # consistency: last-writer-wins per cell, ordered by (lamport, player_id)
     #   letter "" means the cell was cleared

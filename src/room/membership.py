@@ -184,7 +184,7 @@ class Room:
         if self._status != M.STATUS_COMPLETED:
             self._status = M.STATUS_COMPLETED
             self._changed()
-            await self._broadcast(M.PUZZLE_COMPLETED, {})
+            await self._broadcast(M.PUZZLE_COMPLETED, {"puzzle_id": self.puzzle_id})
             if self.is_host():
                 await self._send_room_update()
         return True
@@ -362,11 +362,15 @@ class Room:
         puzzle_id = msg["payload"]["puzzle_id"]
         if self._status == M.STATUS_ONGOING and puzzle_id == self.puzzle_id:
             return                                   # a repeat
-        was_completed = self._status == M.STATUS_COMPLETED
-        self._begin(puzzle_id, fresh_board=was_completed)
+        # Coming from the lobby, keep the board: nobody can type there, so its only
+        # letters are ones from this game that arrived before START_GAME.
+        self._begin(puzzle_id, fresh_board=self._status != M.STATUS_WAITING)
 
     async def _on_puzzle_completed(self, msg, reply):
-        if self.in_room and self._status != M.STATUS_COMPLETED:
+        # A PUZZLE_COMPLETED for another puzzle is a late one from the previous game:
+        # START_GAME overtook it, and this player is already playing the next puzzle.
+        if (self.in_room and msg["payload"]["puzzle_id"] == self.puzzle_id
+                and self._status != M.STATUS_COMPLETED):
             self._status = M.STATUS_COMPLETED
             self._changed()
             if self.is_host():

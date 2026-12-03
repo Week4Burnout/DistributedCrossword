@@ -301,6 +301,7 @@ async def test_host_leaving_triggers_an_election_and_the_new_host_registers(room
     assert set(dave.peers()) == {bob.player_id, carol.player_id}
 
 
+# --- check solution --------------------------------------------------------------
 async def test_check_solution_completes_the_game_for_everyone(room):
     c, alice, bob, carol, code = room
     await c.run(alice.start_game("p1"))
@@ -321,22 +322,105 @@ async def test_check_solution_completes_the_game_for_everyone(room):
     assert c.record(code).status == M.STATUS_COMPLETED
 
 
-async def test_new_game_after_completion_moves_everyone_to_the_next_puzzle(room):
+# --- moving from one game to the next --------------------------------------------
+class SolvablePuzzle(OpenPuzzle):
+    """An unsolved puzzle."""
+
+    def __init__(self, puzzle_id, answer):
+        self.id = puzzle_id
+        self.answer = answer
+
+    def is_solved(self, get):
+        return all(get(cell) == letter for cell, letter in self.answer.items())
+
+
+P1 = SolvablePuzzle("p1", {(0, 0): "H", (0, 1): "I"})
+P2 = SolvablePuzzle("p2", {(0, 0): "O", (0, 1): "K"})
+PUZZLES = {"p1": P1, "p2": P2}
+
+
+@pytest.fixture
+async def game(room):
+    """A room fixture containing P1, with the next puzzle being P2."""
     c, alice, bob, carol, code = room
     for r in (alice, bob, carol):
-        r.puzzle_ids = lambda: ["p1", "p2"]
-        r.load_puzzle = lambda pid: PUZZLE
+        r.puzzle = P1
+        r.puzzle_ids = lambda: sorted(PUZZLES)
+        r.load_puzzle = PUZZLES.__getitem__
     await c.run(alice.start_game("p1"))
-    with pytest.raises(RoomError, match="not_completed"):
-        await alice.new_game()
-    for r in (alice, bob, carol):
-        r._status = M.STATUS_COMPLETED
-    with pytest.raises(RoomError, match="not_host"):
-        await bob.new_game()
+    return room
+
+
+async def hold_msg(c, sender, receiver, msg_type):
+    """Take the queued `msg_type` message from `sender` to `receiver` out of the network,
+    as if its link were slow. Deliver it later with `c.net.queue.append(held)`."""
+    for _ in range(3):
+        await asyncio.sleep(0)                         # let background broadcasts queue up
+    for item in c.net.queue:
+        src, dst, msg = item
+        if (src, dst, msg["type"]) == (sender.node.address, receiver.node.address, msg_type):
+            c.net.queue.remove(item)
+            return item
+    raise AssertionError(f"no {msg_type} queued from {sender.name} to {receiver.name}")
+
+
+async def bob_types_the_solution(c, bob):
     bob.board.write((0, 0), "H")
+    bob.board.write((0, 1), "I")
     await c.net.settle()
+
+
+async def test_new_game_after_completion_moves_everyone_to_the_next_puzzle(game):
+    c, alice, bob, carol, code = game
+    await bob_types_the_solution(c, bob)
+    await c.run(bob.check_solution())
     await c.run(alice.new_game())
     assert alice.puzzle_id == bob.puzzle_id == carol.puzzle_id == "p2"
     assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
     assert letters(alice) == letters(bob) == letters(carol) == {}
     assert c.record(code).status == M.STATUS_ONGOING
+
+
+async def test_only_the_host_can_start_a_new_game(game):
+    c, alice, bob, carol, code = game
+    await bob_types_the_solution(c, bob)
+    await c.run(bob.check_solution())
+    with pytest.raises(RoomError, match="not_host"):
+        await bob.new_game()
+    assert bob.puzzle_id == "p1" and bob.status() == M.STATUS_COMPLETED
+
+
+async def test_a_new_game_cannot_start_before_the_puzzle_is_completed(game):
+    c, alice, bob, carol, code = game
+    with pytest.raises(RoomError, match="not_completed"):
+        await alice.new_game()
+    await c.net.settle()
+    assert alice.puzzle_id == bob.puzzle_id == carol.puzzle_id == "p1"
+    assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
+
+
+async def test_start_game_arriving_before_puzzle_completed_starts_a_new_game(game):
+    c, alice, bob, carol, code = game
+    await bob_types_the_solution(c, bob)
+    assert await bob.check_solution()
+    late_msg = await hold_msg(c, bob, carol, M.PUZZLE_COMPLETED)
+    await c.net.settle()
+    await c.run(alice.new_game())
+    c.net.queue.append(late_msg)
+    await c.net.settle()
+    assert carol.puzzle_id == "p2"
+    assert carol.status() == M.STATUS_ONGOING
+    assert letters(carol) == {}
+
+
+async def test_other_players_letters_are_kept_when_a_player_reaches_the_first_game_late(room):
+    c, alice, bob, carol, code = room
+    await alice.start_game("p1")
+    late_msg = await hold_msg(c, alice, carol, M.START_GAME)
+    await c.net.settle()
+    bob.board.write((0, 0), "O")
+    await c.net.settle()
+    c.net.queue.append(late_msg)
+    await c.net.settle()
+    assert alice.status() == bob.status() == carol.status() == M.STATUS_ONGOING
+    assert letters(alice) == letters(bob) == letters(carol) == {(0, 0): "O"}
