@@ -385,7 +385,7 @@ class JoinScreen(Screen):
             self.show_status(f"That didn't work: {error}")
             return
 
-        log_file = start_logging(address[0])
+        log_file = start_logging("player", address)
         self.set_controls_disabled(True)
         self.show_status("Joining..." if room_code else "Creating a room...")
         room = None

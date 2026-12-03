@@ -33,7 +33,7 @@ async def _show_dashboard(manager, address) -> None:
 
 def main() -> None:
     address = parse_address(sys.argv[1] if len(sys.argv) > 1 else SERVER_IP, SERVER_PORT)
-    log_file = start_logging(f"server-{address[0]}")
+    log_file = start_logging("server", address)
     print(f"room manager on {show(address)}, log: {log_file}")
     try:
         asyncio.run(run(address))

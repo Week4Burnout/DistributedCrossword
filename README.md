@@ -53,8 +53,8 @@ uv run pytest
 
 ## Logs
 
-Each process logs its important events to `logs/<name>.log` (`<name>` is the player's
-IP address, or `server-<ip>` for the server):
+Each process logs its important events to its own file, `logs/<role>-<ip>_<port>.log`,
+e.g. `logs/player-127.0.0.2_8765.log` or `logs/server-127.0.0.1_9000.log`:
 
 - **Transport** — connections opened and closed (with the reason, e.g. a ping timeout),
   failed sends, and messages that can't be decoded or have no handler.
