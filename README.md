@@ -62,7 +62,9 @@ e.g. `logs/player-127.0.0.2_8765.log` or `logs/server-127.0.0.1_9000.log`:
   sent or received. A warning is logged if a cursor update claims to come from another player.
 - **Bully election** — who is asked, who answers, who wins, and when an election restarts.
 - **Server** — rooms created, closed, started or completed, player count changes, host
-  changes (with the new epoch), rejected joins, and warnings for ignored updates.
+  changes (with the new epoch), rejected joins, and warnings for ignored updates. When
+  the connection to a room's host is lost, the room waits 30 s for a new host to
+  register; if none does, everyone in it is gone and it is closed as abandoned.
 
 Cursor moves and room-finder requests are not logged.
 

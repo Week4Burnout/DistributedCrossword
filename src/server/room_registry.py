@@ -28,12 +28,14 @@ class RoomRecord:
         self.public = public              # listed in the room finder
         self.players = [host_id]
         self.status = STATUS_WAITING
+        self.host_lost = None             # set by RoomRegistry.host_lost, cleared when heard from
 
 
 class RoomRegistry:
     def __init__(self, rng=None):
         self.rooms = {}                   # room_code -> RoomRecord
         self._rng = rng or random.Random()
+        self._losses = 0                  # numbers the host_lost marks
 
     def create(self, host_id, host_address, capacity, public=True):
         """Make a room with a unique code. Returns (record, room_key).
@@ -69,6 +71,7 @@ class RoomRegistry:
         record = self._authenticate(room_code, room_key)
         if record is None or epoch != record.epoch:
             return False
+        record.host_lost = None
         record.players = list(players)
         record.status = status
         if not players:
@@ -80,11 +83,33 @@ class RoomRegistry:
         record = self._authenticate(room_code, room_key)
         if record is None:
             return None
+        record.host_lost = None
         if record.host_id != host_id:
             record.host_id = host_id
             record.epoch += 1
         record.host_address = host_address
         return record.epoch
+
+    def host_lost(self, address):
+        """The server's connection to `address` is gone. Mark the rooms it hosts and
+        return [(room_code, mark)] for remove_abandoned. An update or a new host for a
+        room clears its mark."""
+        self._losses += 1
+        lost = []
+        for record in self.rooms.values():
+            if _same_address(record.host_address, address):
+                record.host_lost = self._losses
+                lost.append((record.room_code, self._losses))
+        return lost
+
+    def remove_abandoned(self, room_code, mark):
+        """Delete the room if nothing has been heard from it since host_lost gave it
+        `mark`: everyone in it is gone. Returns True if it was deleted."""
+        record = self.rooms.get(room_code)
+        if record is None or record.host_lost != mark:
+            return False
+        del self.rooms[room_code]
+        return True
 
     def _authenticate(self, room_code, room_key):
         record = self.rooms.get(room_code)
@@ -97,3 +122,8 @@ class RoomRegistry:
             code = "".join(self._rng.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
             if code not in self.rooms:
                 return code
+
+
+def _same_address(a, b):
+    """Addresses arrive as lists in messages and as tuples from the transport."""
+    return (str(a[0]), int(a[1])) == (str(b[0]), int(b[1]))

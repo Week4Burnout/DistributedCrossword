@@ -7,6 +7,7 @@ Wiring (server/main.py):
 Handlers are ``async def handler(msg, reply)``; ``await reply(msg)`` answers over the
 connection the request arrived on, so the server never opens a connection itself.
 """
+import asyncio
 import logging
 
 from src.common import messages as M
@@ -15,12 +16,17 @@ from src.server.room_registry import RoomRegistry
 log = logging.getLogger("server.room_manager")
 
 DEFAULT_CAPACITY = 3
+# Seconds a room whose host's connection is lost waits for a new host to register.
+# The other players notice the crash within the ping timeout (8 s) and elect one in
+# a few seconds more, so 30 s leaves a good margin.
+HOST_LOST_GRACE = 30
 
 
 class RoomManager:
-    def __init__(self, node, registry=None):
+    def __init__(self, node, registry=None, host_lost_grace=HOST_LOST_GRACE):
         self.node = node
         self.registry = registry or RoomRegistry()
+        self.host_lost_grace = host_lost_grace
 
     def register_handlers(self):
         self.node.register_handler(M.CREATE_ROOM, self.on_create_room)
@@ -28,6 +34,7 @@ class RoomManager:
         self.node.register_handler(M.ROOM_UPDATE, self.on_room_update)
         self.node.register_handler(M.REGISTER_HOST, self.on_register_host)
         self.node.register_handler(M.LIST_ROOMS, self.on_list_rooms)
+        self.node.add_disconnect_listener(self.on_disconnect)
 
     async def on_create_room(self, msg, reply):
         p = msg["payload"]
@@ -92,6 +99,21 @@ class RoomManager:
                   "capacity": r.capacity, "status": r.status}
                  for r in self.registry.public_rooms()]
         await reply(self._msg(M.ROOM_LIST, None, None, {"rooms": rooms}))
+
+    async def on_disconnect(self, address):
+        """The connection to `address` is gone. If it hosted a room, the other players
+        (if any) elect a new host, who registers here. The server only knows the host's
+        address, so it waits host_lost_grace seconds: if neither a new host nor an update
+        has come by then, everyone in the room is gone and the room is deleted."""
+        lost = self.registry.host_lost(address)
+        if not lost:
+            return
+        for code, _ in lost:
+            log.info("room=%s event=hostlost wait=%ss", code, self.host_lost_grace)
+        await asyncio.sleep(self.host_lost_grace)
+        for code, mark in lost:
+            if self.registry.remove_abandoned(code, mark):
+                log.info("room=%s event=closed reason=abandoned", code)
 
     @staticmethod
     def _msg(msg_type, room_code, epoch, payload):

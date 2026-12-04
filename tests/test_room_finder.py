@@ -1,7 +1,7 @@
 """The room finder: LIST_ROOMS -> ROOM_LIST, the server's public rooms.
 
-The first test runs on the in-memory network like test_membership. The others use real
-websockets on 127.0.0.1, because list_rooms() opens its own one-off connection.
+The tests using Lobby run on the in-memory network like test_membership. The last ones
+use real websockets on 127.0.0.1, because list_rooms() opens its own one-off connection.
 """
 import asyncio
 import socket
@@ -20,9 +20,10 @@ SERVER = ("10.0.0.100", 9000)
 class Lobby:
     """A server and players on the in-memory network, and a way to ask for the room list."""
 
-    def __init__(self):
+    def __init__(self, host_lost_grace=0.2):
         self.net = FakeNetwork()
-        RoomManager(self.net.add_node(SERVER)).register_handlers()
+        self.server = self.net.add_node(SERVER)
+        RoomManager(self.server, host_lost_grace=host_lost_grace).register_handlers()
         self.next_ip = 1
 
     def player(self, name):
@@ -49,6 +50,15 @@ class Lobby:
         await self.net.settle()
         return replies[0]
 
+    async def server_loses(self, room):
+        """`room`'s player crashes and the server's connection to it is gone. Returns a
+        future for the server's reaction, which waits out the grace period."""
+        self.net.crash(room.node.address)
+        reactions = [asyncio.ensure_future(listener(room.node.address))
+                     for listener in self.server.disconnect_listeners]
+        await asyncio.sleep(0)                 # the server notices before anything else
+        return asyncio.gather(*reactions)
+
 
 async def test_room_list_shows_public_rooms_with_their_player_count():
     lobby = Lobby()
@@ -70,6 +80,31 @@ async def test_an_ongoing_game_is_listed_and_can_be_joined_from_the_list():
     await lobby.run(bob.join(listed["room_code"]))
     assert bob.in_room and bob.status() == M.STATUS_ONGOING and bob.puzzle_id == "p1"
     assert (await lobby.room_list())[0]["player_count"] == 2
+
+
+async def test_a_room_whose_players_all_crashed_disappears_from_the_list():
+    lobby = Lobby()
+    alice, bob = lobby.player("alice"), lobby.player("bob")
+    code = await lobby.run(alice.create(capacity=4))
+    await lobby.run(bob.join(code))
+    bob_gone = await lobby.server_loses(bob)            # not the host: nothing to wait for
+    alice_gone = await lobby.server_loses(alice)
+    assert len(await lobby.room_list()) == 1            # still listed during the grace period
+    await asyncio.gather(bob_gone, alice_gone)
+    assert await lobby.room_list() == []
+
+
+async def test_a_room_whose_host_crashed_stays_listed_when_a_new_host_registers():
+    lobby = Lobby()
+    alice, bob = lobby.player("alice"), lobby.player("bob")
+    code = await lobby.run(alice.create(capacity=4))
+    await lobby.run(bob.join(code))
+    alice_gone = await lobby.server_loses(alice)
+    await lobby.run(bob.on_peer_left(alice.player_id))  # bob notices too, and takes over
+    await lobby.run(bob.set_host(bob.player_id))        # (the election's result)
+    await alice_gone
+    assert await lobby.room_list() == [{"room_code": code, "player_count": 1, "capacity": 4,
+                                        "status": M.STATUS_WAITING}]
 
 
 def free_port():

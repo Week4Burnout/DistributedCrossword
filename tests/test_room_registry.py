@@ -65,3 +65,28 @@ def test_register_host_changes_host_and_bumps_epoch_once():
     assert reg.register_host(record.room_code, key, "bob", ["10.0.0.2", 7000]) == 2
     assert reg.register_host(record.room_code, key, "bob", ["10.0.0.2", 7000]) == 2
     assert (record.host_id, record.host_address) == ("bob", ["10.0.0.2", 7000])
+
+
+def test_a_room_whose_host_is_lost_is_deleted_unless_it_is_heard_from_again():
+    reg = RoomRegistry()
+    hosts = [("10.0.0.1", 7000), ("10.0.0.2", 7000), ("10.0.0.3", 7000)]  # tuples, as from
+    silent, _ = reg.create("alice", list(hosts[0]), 4)                    # the transport
+    taken_over, key_t = reg.create("bob", list(hosts[1]), 4)
+    updated, key_u = reg.create("carol", list(hosts[2]), 4)
+    assert reg.host_lost(("10.0.0.9", 7000)) == []                        # hosts no room
+    marks = dict(pair for host in hosts for pair in reg.host_lost(host))
+    reg.register_host(taken_over.room_code, key_t, "dave", ["10.0.0.4", 7000])
+    reg.update(updated.room_code, key_u, ["carol"], M.STATUS_ONGOING, updated.epoch)
+    for code, mark in marks.items():
+        reg.remove_abandoned(code, mark)
+    assert list(reg.rooms) == [taken_over.room_code, updated.room_code]
+
+
+def test_an_earlier_host_lost_mark_cannot_cut_a_later_wait_short():
+    reg = RoomRegistry()
+    record, key = reg.create("alice", HOST, 4)
+    [(code, first)] = reg.host_lost(tuple(HOST))
+    reg.update(code, key, ["alice"], M.STATUS_WAITING, record.epoch)    # heard from again
+    [(_, second)] = reg.host_lost(tuple(HOST))                          # and lost again
+    assert not reg.remove_abandoned(code, first)
+    assert reg.remove_abandoned(code, second)
