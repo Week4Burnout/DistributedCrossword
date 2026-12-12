@@ -1,7 +1,7 @@
 """The server's room table. A plain data structure: no networking.
 
-In the full design this table is the Raft state machine; each method that changes it
-would become one committed log entry.
+The table is soft state: each room's host keeps it up to date with REGISTER_HOST and
+ROOM_UPDATE, so it is not replicated.
 """
 import hashlib
 import random

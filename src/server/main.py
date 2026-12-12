@@ -1,5 +1,6 @@
 """
-A single room manager, without Raft: a stopgap so the client can be run end to end.
+The room manager. The prototype runs a single one; the full design has several behind
+a load balancer.
 
     uv run python -m src.server.main [address]      # default SERVER_IP from src/config.py, port 9000
 """
