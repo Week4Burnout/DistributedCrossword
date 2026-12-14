@@ -195,14 +195,3 @@ sequenceDiagram
 | Load balancer and its backup | Design only |
 | Groups for very large rooms | Design only |
 | NAT traversal | Design only |
-
-## 7. Open questions
-
-- **Load balancer redundancy:** how to run several load balancers without a single point of failure: DNS round robin, geo DNS, or active/passive failover?
-- **Ring membership:** how do the room managers (and clients) learn which managers are alive? Options: a static list of managers with heartbeats between them; gossip; or health checks by the load balancer, which hands out the ring view.
-- **Unique room codes:** without a shared log, how is a new code guaranteed unique? Options: the manager keeps generating random codes until one hashes into its own part of the ring (checked locally); or the manager id is encoded in the code (simpler, but ties the room to that manager).
-- **Replication to successors:** do managers copy their room entries to the next k managers on the ring? Without it, failover relies only on the host re-registering, and a room is lost if its host and manager fail together. With it, failover is faster but replication logic comes back.
-- **Moving rooms when a manager joins:** do the affected hosts re-register with the new owner (the old owner redirects them), or does the old owner hand the entries over directly?
-- **Disagreeing ring views:** if two managers both believe they own a room, which one wins? E.g. a ring version number and the room epoch, with the lower one rejected.
-- **Public room list (`LIST_ROOMS`):** the list is now spread over all managers. Ask every manager and merge the answers, or keep a separate directory?
-- **Consensus requirement:** with Raft removed, where does the system reach agreement? Explain in the report why strong consensus is not needed (the host is the source of truth, the CRDT converges without it), or how Bully election plays that role.

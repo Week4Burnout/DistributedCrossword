@@ -13,8 +13,8 @@ Team: Uyen Hoang, Eero Jantunen, Yuchen Song.
 - **Room** (`src/room/`) — the players of a room form a peer-to-peer mesh:
   - The shared grid is a **CRDT** (last-writer-wins per cell), so edits from different
     players always converge (`crdt.py`).
-  - One player is the **host** and talks to the server. If the host leaves, a new one
-    is chosen by a **Bully election** (lowest player id wins) (`bully.py`).
+  - One player is the **host** and talks to the server. If the host leaves or crashes, a
+    new one is chosen by a **Bully election** (lowest player id wins) (`bully.py`).
   - **Failure detection lives in the transport**: websocket pings keep connections
     alive, and a dropped connection fires the disconnect listeners (`src/common/transport.py`).
   - `presence.py` tracks each player's cursor; `ui.py` is a Textual terminal UI.
@@ -30,7 +30,9 @@ Dependencies: `textual`, `websockets` (dev: `pytest`, `pytest-asyncio`).
 
 Run everything from the repository root.
 
-Start the server (default address `127.0.0.1:9000`):
+Start the server. Without an address it listens on `SERVER_IP` from `src/config.py`
+(`127.0.0.1` by default) on port 9000. An address can be given as `ip` or `ip:port`. Set
+`SERVER_IP` to the server machine's address when running on separate machines:
 
 ```sh
 uv run python -m src.server.main [address]
@@ -42,8 +44,10 @@ Start a player (one process per player):
 uv run python -m src.room.main
 ```
 
-In the UI, enter your own address and the server address, then create a room (you get a
-room code) or join an existing one with its code.
+In the UI, enter your name, your own address and the server address (pre-filled from
+`SERVER_IP` in `src/config.py`). An address without a port uses 8765 for a player and
+9000 for the server. Then create a room (you get a room code) or join an
+existing one with its code.
 
 ## Tests
 
@@ -71,11 +75,12 @@ Cursor moves and room-finder requests are not logged.
 ## Project layout
 
 ```
+src/config.py SERVER_IP (server address)
 src/common/   messages.py (message contract), transport.py, clock.py, log.py
-src/server/   main.py, room_manager.py, room_registry.py
-src/room/     main.py, membership.py, crdt.py, bully.py, presence.py, puzzle.py, ui.py
+src/server/   main.py, room_manager.py, room_registry.py, dashboard.py
+src/room/     main.py, membership.py, crdt.py, bully.py, presence.py, puzzle.py, ui.py,
+              puzzles/ (puzzle files)
 tests/        pytest suite
-scripts/      local launch, svm deploy, kill a node, latency measurement
-config/       node addresses
+scripts/      measure_performance.py, measure_rooms.py, perf_player.py, perf_room.py
 architecture/ large-scale design notes
 ```
