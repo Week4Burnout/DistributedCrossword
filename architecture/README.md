@@ -10,7 +10,6 @@ This document describes the architecture of **DistributedCrossword**, a multipla
 4. [Room layer](#4-room-layer)
 5. [Main flows](#5-main-flows)
 6. [Prototype scope](#6-prototype-scope)
-7. [Open questions](#7-open-questions)
 
 ## 1. Overview
 
@@ -85,8 +84,6 @@ Failures are detected through lost connections, between players and between a ho
 - **Peer-to-peer mesh:** players connect directly to each other. The host decides which peers a new player connects to, so that not every peer has to send every update to every other peer.
 - **Game state:** stored only on the clients and kept consistent with a CRDT, so concurrent edits to the grid converge on every peer.
 - **Host election:** the Bully algorithm. If the host leaves, a new host is elected and takes over the heartbeats to the room manager.
-- **Failure detection:** peers exchange heartbeats and keep a table of active players.
-- **Backups:** each player periodically saves the game state locally, so a room can be restored if all players disconnect at the same time.
 - **NAT and firewalls** (design only): in a global deployment most players are behind NAT, so P2P connections would need STUN-based hole punching, with a relay (e.g. TURN) as a fallback. In the prototype all clients are on the same network and connect directly.
 - **Large rooms:** above a size cap, additional players form separate groups that exchange updates through group leaders, also elected with Bully.
 

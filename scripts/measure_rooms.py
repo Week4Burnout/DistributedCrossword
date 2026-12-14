@@ -1,7 +1,7 @@
 """
 Many rooms on one room manager at the same time (scalability of the server layer).
 
-    python -m scripts.measure_rooms [--rooms 1 10 25 50 100] [--duration 10] [--rate 5]
+    uv run python -m scripts.measure_rooms [--rooms 1 10 25 50 100] [--duration 10] [--rate 5]
 
 For each number of rooms R it starts a fresh room manager and R room processes
 (scripts/perf_room.py, 3 players each), then:

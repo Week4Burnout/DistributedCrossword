@@ -1,7 +1,7 @@
 """
 Performance measurements of the prototype on ONE machine (all nodes on 127.0.0.x).
 
-    python -m scripts.measure_performance [--players 3] [--repeat 5] [--out results.json]
+    uv run python -m scripts.measure_performance [--players 3] [--repeat 5] [--out results.json]
 
 Starts one room-manager process and one headless player process per player
 (scripts/perf_player.py), runs the scenarios below and prints a summary table.

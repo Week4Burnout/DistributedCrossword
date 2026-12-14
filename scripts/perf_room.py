@@ -3,7 +3,7 @@ One whole room (3 headless players) in a single process, for the multi-room meas
 
 Started by scripts/measure_rooms.py, one process per room:
 
-    python -m scripts.perf_room <server ip:port> <room number>
+    uv run python -m scripts.perf_room <server ip:port> <room number>
 
 The players of room r listen on 127.1.<r>.1, .2 and .3 (port 8765), r = 0..254. Keeping a room's
 players in one process lets one machine run many rooms; latencies inside the room are

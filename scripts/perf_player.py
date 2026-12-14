@@ -3,7 +3,7 @@ One headless player for the performance measurements (no Textual UI).
 
 Started by scripts/measure_performance.py, one process per player:
 
-    python -m scripts.perf_player <own ip:port> <server ip:port> <name>
+    uv run python -m scripts.perf_player <own ip:port> <server ip:port> <name>
 
 It reads commands as JSON lines on stdin and prints events as JSON lines on stdout.
 Every event carries "t" = time.monotonic_ns() when it happened. The monotonic clock is

@@ -38,6 +38,9 @@ Start the server. Without an address it listens on `SERVER_IP` from `src/config.
 uv run python -m src.server.main [address]
 ```
 
+While it runs, the server terminal shows a live room table, refreshed every 2 s: each
+room's code, status (waiting / ongoing / completed), players, host and epoch.
+
 Start a player (one process per player):
 
 ```sh
@@ -49,11 +52,27 @@ In the UI, enter your name, your own address and the server address (pre-filled 
 9000 for the server. Then create a room (you get a room code) or join an
 existing one with its code.
 
+To run several players on one machine, give each its own loopback address
+(`127.0.0.2`, `127.0.0.3`, ...). On separate machines, each player enters its machine's
+real IP address.
+
 ## Tests
 
 ```sh
 uv run pytest
 ```
+
+## Performance measurements
+
+The scripts in `scripts/` start a room manager and headless players on one machine and
+print a summary table:
+
+```sh
+uv run python -m scripts.measure_performance   # latency, throughput, conflicts, join, host failover
+uv run python -m scripts.measure_rooms         # many rooms on one room manager
+```
+
+`measure_rooms` reads CPU usage from `/proc`, so it runs on Linux only (not on macOS).
 
 ## Logs
 
